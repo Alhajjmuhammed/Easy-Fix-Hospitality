@@ -89,6 +89,10 @@ export default function CashierReceiptsScreen() {
       if (!net.isConnected) { setSnack('No internet — connect to print here'); return; }
       const receiptData = await apiPaymentReceipt(p.id);
       if (!mountedRef.current) return;
+      if (receiptData.payment?.is_voided) {
+        setSnack(t('This payment was voided. Its receipt cannot be reprinted.'));
+        return;
+      }
       const staffName = receiptData.payment?.processed_by_name
         || [user?.first_name, user?.last_name].filter(Boolean).join(' ')
         || user?.username || '';
@@ -100,6 +104,7 @@ export default function CashierReceiptsScreen() {
         currencySymbol: user?.currency_symbol || '',
         staffName,
         decimals,
+        copy: true,
       });
       if (!mountedRef.current) return;
       if (isPrinterUnreachable(ok)) { setSnack(t('Printer not reachable')); return; }
@@ -140,6 +145,7 @@ export default function CashierReceiptsScreen() {
         currencySymbol: user?.currency_symbol || '',
         staffName,
         decimals,
+        copy: true,
       });
       if (!mountedRef.current) return;
       if (isPrinterUnreachable(ok)) { setSnack(t('Printer not reachable')); return; }

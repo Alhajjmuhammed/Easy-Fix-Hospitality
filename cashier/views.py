@@ -908,6 +908,13 @@ def reprint_receipt(request, payment_id):
         id=payment_id,
     )
 
+    if payment.is_voided:
+        # The money was given back: no receipt may be printed for it any more
+        messages.error(request, "This payment was voided. Its receipt cannot be reprinted.")
+        return redirect('cashier:dashboard')
+    from orders.views import _send_receipt_copy_to_printer
+    _send_receipt_copy_to_printer(request, payment)
+
     # Add a message indicating this is a reprint
     messages.info(request, f"Reprinting receipt #{payment.id:06d}")
 

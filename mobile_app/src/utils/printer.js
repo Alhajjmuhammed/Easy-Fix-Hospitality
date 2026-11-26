@@ -251,7 +251,7 @@ function printBtClassic(opts) {
   return runBtJob(() => _printBtClassicNow(opts));
 }
 
-async function _printBtClassicNow({ order, payment, restaurantName, currencySymbol, staffName = '', decimals = 2 }) {
+async function _printBtClassicNow({ order, payment, restaurantName, currencySymbol, staffName = '', decimals = 2, copy = false }) {
   const mod = loadBtEscPos();
   if (!mod) throw new Error('BT Classic module not loaded');
 
@@ -284,6 +284,10 @@ async function _printBtClassicNow({ order, payment, restaurantName, currencySymb
 
   // Header
   await BluetoothEscposPrinter.printerAlign(A.CENTER);
+  if (copy) {
+    // A receipt printed again: a copy, never a second original
+    await BluetoothEscposPrinter.printText('*** REPRINT - COPY ***\n\r', { fonttype: 1 });
+  }
   await BluetoothEscposPrinter.printText(restaurantName.toUpperCase() + '\n\r', { fonttype: 1, widthtimes: 1, heigthtimes: 1 });
   await BluetoothEscposPrinter.printText((isBill ? '** BILL **' : 'RECEIPT / TAX INVOICE') + '\n\r', { fonttype: 1 });
   await BluetoothEscposPrinter.printerAlign(A.LEFT);
@@ -413,6 +417,7 @@ export async function printReceipt({
   currencySymbol = '',
   staffName      = '',
   decimals       = 2,
+  copy           = false,   // true = printed again from Receipts: marked "REPRINT - COPY"
 } = {}) {
   // Ensure persisted settings are applied before reading mode/device (cold-start race guard)
   await settingsReadyPromise;
@@ -420,7 +425,7 @@ export async function printReceipt({
 
   // System dialog — works everywhere, use directly
   if (mode === 'system') {
-    return printReceiptLocal({ order, payment, restaurantName, currencySymbol, staffName });
+    return printReceiptLocal({ order, payment, restaurantName, currencySymbol, staffName, copy });
   }
 
   // Network mode — try server, fall back to system dialog
@@ -433,14 +438,14 @@ export async function printReceipt({
         if (__DEV__) console.warn('[Printer] Network failed → system dialog:', netErr?.message);
       }
     }
-    return printReceiptLocal({ order, payment, restaurantName, currencySymbol, staffName });
+    return printReceiptLocal({ order, payment, restaurantName, currencySymbol, staffName, copy });
   }
 
   // Bluetooth or Auto mode — try BT Classic SPP first
   if (mode === 'bluetooth' || mode === 'auto') {
     if (isBtClassicAvailable()) {
       try {
-        await printBtClassic({ order, payment, restaurantName, currencySymbol, staffName, decimals });
+        await printBtClassic({ order, payment, restaurantName, currencySymbol, staffName, decimals, copy });
         return true;
       } catch (btErr) {
         if (__DEV__) console.warn('[Printer] BT Classic failed → fallback:', btErr?.message);
@@ -463,11 +468,11 @@ export async function printReceipt({
       return false;
     }
 
-    return printReceiptLocal({ order, payment, restaurantName, currencySymbol, staffName });
+    return printReceiptLocal({ order, payment, restaurantName, currencySymbol, staffName, copy });
   }
 
   // Catch-all fallback
-  return printReceiptLocal({ order, payment, restaurantName, currencySymbol, staffName });
+  return printReceiptLocal({ order, payment, restaurantName, currencySymbol, staffName, copy });
 }
 
 /**

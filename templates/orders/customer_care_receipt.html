@@ -256,6 +256,7 @@
 <body>
     <div class="container">
         <div class="receipt-container">
+            {% if is_reprint %}<div style="border:2px dashed #000;text-align:center;font-weight:bold;padding:4px;margin:0 0 6px;">*** {% translate "REPRINT - COPY" %} ***<br>{% blocktranslate with n=payment.id|stringformat:"06d" %}Duplicate of receipt #{{ n }}{% endblocktranslate %}</div>{% endif %}
             <!-- Restaurant Header -->
             <div class="receipt-header">
                 <div class="receipt-title">{{ user.get_restaurant_name|default:_("Restaurant Name") }}</div>

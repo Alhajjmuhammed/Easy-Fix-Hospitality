@@ -192,6 +192,7 @@ export default {
   // 1.2.0 fixes: void reason, printer, more order statuses
   'Enter a reason for the void': 'Andika sababu ya kubatilisha',
   'Printer not reachable': 'Printa haipatikani',
+  'This payment was voided. Its receipt cannot be reprinted.': 'Malipo haya yalibatilishwa. Risiti yake haiwezi kuchapishwa tena.',
   'customer_refused': 'mteja amekataa',
   'kitchen_error': 'kosa la jikoni',
   'quality_issue': 'tatizo la ubora',

@@ -73,6 +73,10 @@ export default function ReceiptScreen({ route }) {
 
   const handleLocalPrint = async () => {
     if (!data) return;
+    if (data.payment?.is_voided) {
+      setSnack(t('This payment was voided. Its receipt cannot be reprinted.'));
+      return;
+    }
     setPrinting(true);
     try {
       const staffName = data.payment?.processed_by_name
@@ -86,6 +90,7 @@ export default function ReceiptScreen({ route }) {
         currencySymbol: user?.currency_symbol || '',
         staffName,
         decimals,
+        copy: true,
       });
       if (!mountedRef.current) return;
       setSnack(isPrinterUnreachable(ok) ? t('Printer not reachable') : 'Receipt sent to printer');

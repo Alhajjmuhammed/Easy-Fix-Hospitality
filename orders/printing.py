@@ -1290,7 +1290,14 @@ def auto_print_order(order):
     return result
 
 
-def reprint_station_ticket(order, station):
+def _with_reprint_banner(content, note, width=48):
+    """Mark a reprinted ticket/receipt at the top and bottom so nobody mistakes it for a
+    new order (the kitchen would cook it twice) or for a second original receipt."""
+    banner = ["*" * width, "*** REPRINT - COPY ***".center(width), note.center(width), "*" * width]
+    return chr(10).join(banner + [content] + banner)
+
+
+def reprint_station_ticket(order, station, mark_reprint=None):
     """
     Reprint a single station ticket (KOT/BOT/Buffet/Service) on demand.
     Bypasses auto_print_* flags — always prints when items exist for that station.
@@ -1350,6 +1357,13 @@ def reprint_station_ticket(order, station):
 
         if use_queue:
             content = GENERATORS[station](order)
+            # Sent to this station before? Then it is a reprint: say so on the paper, or the
+            # kitchen/bar would prepare the order a second time.
+            from .models_printjob import PrintJob
+            # mark_reprint=True: the web "Reprint" buttons (always a copy)
+            if mark_reprint or (mark_reprint is None and
+                                PrintJob.objects.filter(order=order, job_type=JOB_TYPES[station]).exists()):
+                content = _with_reprint_banner(content, 'ALREADY SENT - DO NOT PREPARE AGAIN')
             printer_name = print_settings.get(PRINTER_NAME_KEYS[station])
             owner = print_settings['owner']
             job = create_print_job(owner, JOB_TYPES[station], content, order=order, printer_name=printer_name)
@@ -1370,7 +1384,7 @@ def reprint_station_ticket(order, station):
     return result
 
 
-def auto_print_receipt(payment):
+def auto_print_receipt(payment, copy=False):
     """
     Automatically print receipt after payment
     Supports both local printing (direct) and remote printing (queue)
@@ -1404,6 +1418,8 @@ def auto_print_receipt(payment):
         if use_queue:
             # Queue-based printing for hosted deployment
             content = _generate_receipt_content(payment)
+            if copy:  # reprint of a receipt already given: a copy, not a second original
+                content = _with_reprint_banner(content, 'DUPLICATE OF RECEIPT #%06d' % payment.id)
             printer_name = _resolve_receipt_printer(payment.order, print_settings)
             job = create_print_job(owner, 'receipt', content, order=payment.order, payment=payment, printer_name=printer_name)
             result['receipt_printed'] = True

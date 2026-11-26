@@ -381,10 +381,13 @@ def reprint_receipt(request, payment_id):
 
     if request.user.is_customer_care() and payment.order.ordered_by != request.user:
         return Response({'error': 'Access denied.'}, status=403)
+    if payment.is_voided:
+        # The money was given back: no receipt may be printed for it any more
+        return Response({'error': 'This payment was voided. Its receipt cannot be reprinted.'}, status=400)
 
     try:
         from orders.printing import auto_print_receipt
-        result = auto_print_receipt(payment)
+        result = auto_print_receipt(payment, copy=True)
         if result.get('receipt_printed'):
             return Response({'success': True, 'message': f'Receipt reprinted for payment #{payment_id}'})
         errors = result.get('errors', ['Unknown error'])

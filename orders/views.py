@@ -214,6 +214,34 @@ def _checkout_preview(request, cart_total, order_type):
     }
 
 
+def _send_receipt_copy_to_printer(request, payment):
+    """
+    The web receipt "Reprint" prints the copy where the original printed: the receipt
+    printer (the original receipt goes there automatically after payment), marked
+    "REPRINT - COPY". The receipt page still opens, as before.
+    """
+    try:
+        from .printing import auto_print_receipt
+        if auto_print_receipt(payment, copy=True).get('receipt_printed'):
+            messages.success(request, "Copy sent to the receipt printer.")
+    except Exception:
+        logger.exception('Web receipt reprint to the printer failed for payment %s', payment.pk)
+
+
+def _send_reprint_to_station_printer(order, station):
+    """
+    The web "Reprint" button sends the copy straight to the connected station printer
+    (through the Print Client, like normal printing), marked "REPRINT - COPY". No browser
+    print window is opened. Returns True when it was sent.
+    """
+    try:
+        from .printing import reprint_station_ticket
+        return bool(reprint_station_ticket(order, station, mark_reprint=True).get('printed'))
+    except Exception:
+        logger.exception('Web reprint to the %s printer failed for order %s', station, order.pk)
+        return False
+
+
 def _resolve_order_owner(order, request):
     """Return the restaurant owner for an order, safely handling delivery/pickup orders."""
     if order.table_info:
@@ -2934,6 +2962,10 @@ def customer_care_reprint_receipt(request, payment_id):
     if request.user.is_customer_care():
         _receipts = _receipts.filter(order__ordered_by=request.user)   # own orders only (as in the app)
     payment = get_object_or_404(_receipts, id=payment_id)
+    if payment.is_voided:
+        messages.error(request, "This payment was voided. Its receipt cannot be reprinted.")
+        return redirect('orders:customer_care_dashboard')
+    _send_receipt_copy_to_printer(request, payment)
     
     # Add a message indicating this is a reprint
     messages.info(request, f"Reprinting receipt #{payment.id:06d}")
@@ -3235,6 +3267,10 @@ def reprint_kot(request, order_id):
     else:
         restaurant_name = owner.restaurant_name if owner else 'Restaurant'
     
+    if order.status == 'cancelled':
+        messages.error(request, f'Order #{order.order_number} was cancelled: its ticket cannot be reprinted.')
+        return redirect('orders:kitchen_dashboard')
+
     # Add reprint message
     messages.info(request, f'Reprinting KOT for Order #{order.order_number}')
     
@@ -3242,6 +3278,7 @@ def reprint_kot(request, order_id):
         'order': order,
         'now': timezone.now(),
         'is_reprint': True,
+        'sent_to_printer': _send_reprint_to_station_printer(order, 'kitchen'),
         'restaurant_name': restaurant_name,
     }
     
@@ -3369,6 +3406,10 @@ def reprint_bot(request, order_id):
     else:
         restaurant_name = owner.restaurant_name if owner else 'Restaurant'
     
+    if order.status == 'cancelled':
+        messages.error(request, f'Order #{order.order_number} was cancelled: its ticket cannot be reprinted.')
+        return redirect('orders:bar_dashboard')
+
     # Add reprint message
     messages.info(request, f'Reprinting BOT for Order #{order.order_number}')
     
@@ -3376,6 +3417,7 @@ def reprint_bot(request, order_id):
         'order': order,
         'now': timezone.now(),
         'is_reprint': True,
+        'sent_to_printer': _send_reprint_to_station_printer(order, 'bar'),
         'restaurant_name': restaurant_name,
     }
     
@@ -3503,6 +3545,10 @@ def reprint_buffet(request, order_id):
     else:
         restaurant_name = owner.restaurant_name if owner else 'Restaurant'
     
+    if order.status == 'cancelled':
+        messages.error(request, f'Order #{order.order_number} was cancelled: its ticket cannot be reprinted.')
+        return redirect('orders:buffet_dashboard')
+
     # Add reprint message
     messages.info(request, f'Reprinting BUFFET for Order #{order.order_number}')
     
@@ -3510,6 +3556,7 @@ def reprint_buffet(request, order_id):
         'order': order,
         'now': timezone.now(),
         'is_reprint': True,
+        'sent_to_printer': _send_reprint_to_station_printer(order, 'buffet'),
         'restaurant_name': restaurant_name,
     }
     
@@ -3637,6 +3684,10 @@ def reprint_service(request, order_id):
     else:
         restaurant_name = owner.restaurant_name if owner else 'Restaurant'
     
+    if order.status == 'cancelled':
+        messages.error(request, f'Order #{order.order_number} was cancelled: its ticket cannot be reprinted.')
+        return redirect('orders:service_dashboard')
+
     # Add reprint message
     messages.info(request, f'Reprinting SERVICE for Order #{order.order_number}')
     
@@ -3644,6 +3695,7 @@ def reprint_service(request, order_id):
         'order': order,
         'now': timezone.now(),
         'is_reprint': True,
+        'sent_to_printer': _send_reprint_to_station_printer(order, 'service'),
         'restaurant_name': restaurant_name,
     }
     

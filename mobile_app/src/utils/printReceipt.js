@@ -19,6 +19,7 @@ export function buildReceiptHtml({
   restaurantName = 'Restaurant',
   currencySymbol = '',
   staffName = '',
+  copy = false,
 }) {
   const isBill = !payment;
   const fmt = (v) => { const n = parseFloat(v); return isNaN(n) ? '0.00' : n.toFixed(2); };
@@ -125,6 +126,7 @@ export function buildReceiptHtml({
   </style>
 </head>
 <body>
+  ${copy ? '<div style="border:2px dashed #000;text-align:center;font-weight:bold;padding:4px;margin-bottom:6px;">*** REPRINT - COPY ***</div>' : ''}
   <div class="header"><h1>${restaurantName}</h1></div>
   <div class="title-line">${titleLine}</div>
   <div class="receipt-no">${refLine}</div>

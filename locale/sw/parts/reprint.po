@@ -1,0 +1,20 @@
+# Kiswahili: reprinted receipts and order tickets are marked as copies (2026-11).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "REPRINT - COPY"
+msgstr "NAKALA - IMECHAPISHWA TENA"
+
+msgid "Already sent - do not prepare again"
+msgstr "Tayari imetumwa - usiandae tena"
+
+#, python-format
+msgid "Duplicate of receipt #%(n)s"
+msgstr "Nakala ya risiti #%(n)s"
+
+msgid "Copy sent to the station printer. Nothing else to do."
+msgstr "Nakala imetumwa kwa printa ya kituo. Hakuna kingine cha kufanya."
+
+msgid "Could not send the copy to the printer. Check the Print Client, or press Print to print from this computer."
+msgstr "Imeshindikana kutuma nakala kwa printa. Angalia Print Client, au bonyeza Chapisha ili kuchapisha kutoka kompyuta hii."
