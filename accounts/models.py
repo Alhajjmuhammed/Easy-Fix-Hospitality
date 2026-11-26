@@ -912,7 +912,9 @@ class RestaurantSubscription(models.Model):
     def _suspended_scope(self):
         """Accounts an expiry/block switches off: the owner and every account under it."""
         owner_id = self.restaurant_owner_id
-        return User.objects.filter(models.Q(pk=owner_id) | models.Q(owner_id=owner_id))
+        # Customers are never switched off (older customer accounts may still carry an owner)
+        return User.objects.filter(models.Q(pk=owner_id) | models.Q(owner_id=owner_id)).exclude(
+            role__name='customer')
 
     def _suspend_users(self, reason):
         """Deactivate the still-active accounts in scope and record exactly whom."""

@@ -22,6 +22,34 @@ def _delivery_settings(r):
     }
 
 
+def _open_for_customers(r, subs):
+    """
+    Can customers order here right now? The restaurant/branch is switched on, its owner
+    account is active, the governing subscription (a branch follows its main restaurant)
+    is really active — dates and grace period included, not just the status word — and
+    the branch was not blocked on its own. `subs` maps owner id -> RestaurantSubscription.
+    """
+    if not r.is_active:
+        return False
+    owner = r.branch_owner or r.main_owner
+    if not owner or not owner.is_active:
+        return False
+    sub_owner = r.main_owner if (not r.is_main_restaurant and r.main_owner) else owner
+    sub = subs.get(sub_owner.id)
+    if sub is None or not sub.is_active:
+        return False
+    if not r.is_main_restaurant and r.branch_owner_id and r.branch_owner_id != sub_owner.id:
+        own = subs.get(r.branch_owner_id)
+        if own is not None and (own.is_blocked_by_admin or own.subscription_status == 'blocked'):
+            return False
+    return True
+
+
+def _subs_for(owner_ids):
+    return {s.restaurant_owner_id: s for s in
+            RestaurantSubscription.objects.filter(restaurant_owner_id__in=set(owner_ids))}
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated, IsSubscriptionActive])
 def restaurant_by_qr(request):
@@ -43,19 +71,12 @@ def restaurant_by_qr(request):
         return Response({'error': 'Invalid QR code. Restaurant not found.'}, status=404)
 
     owner = restaurant_obj.branch_owner or restaurant_obj.main_owner
-    if not owner or not owner.is_active:
+    if not owner or not owner.is_active or not restaurant_obj.is_active:
         return Response({'error': 'This restaurant is currently unavailable.'}, status=404)
 
-    # Check subscription — branches cascade to main owner's subscription
-    subscription_owner = owner
-    if not restaurant_obj.is_main_restaurant and restaurant_obj.main_owner:
-        subscription_owner = restaurant_obj.main_owner
-
-    try:
-        subscription = RestaurantSubscription.objects.get(restaurant_owner=subscription_owner)
-        if not subscription.is_active:
-            return Response({'error': 'This restaurant is temporarily unavailable.'}, status=403)
-    except RestaurantSubscription.DoesNotExist:
+    # Subscription (branches follow the main restaurant), dates, own branch block
+    subs = _subs_for([i for i in (restaurant_obj.main_owner_id, restaurant_obj.branch_owner_id) if i])
+    if not _open_for_customers(restaurant_obj, subs):
         return Response({'error': 'This restaurant is temporarily unavailable.'}, status=403)
 
     logo_url = None
@@ -93,26 +114,13 @@ def restaurants_list(request):
         'branch_owner', 'main_owner', 'parent_restaurant'
     ).order_by('name')
 
-    # Pre-fetch all active subscription owner IDs to avoid N+1 queries.
-    active_owner_ids = set(
-        RestaurantSubscription.objects.filter(
-            subscription_status='active',
-            is_blocked_by_admin=False,
-        ).values_list('restaurant_owner_id', flat=True)
-    )
+    restaurants = list(restaurants.filter(is_active=True))
+    # All subscriptions needed, in one query (no N+1).
+    subs = _subs_for([i for r in restaurants for i in (r.main_owner_id, r.branch_owner_id) if i])
 
     data = []
     for r in restaurants:
-        owner = r.branch_owner or r.main_owner
-        if not owner or not owner.is_active:
-            continue
-
-        # Branches cascade to their main owner's subscription.
-        subscription_owner = owner
-        if not r.is_main_restaurant and r.main_owner:
-            subscription_owner = r.main_owner
-
-        if subscription_owner.id not in active_owner_ids:
+        if not _open_for_customers(r, subs):
             continue
 
         logo_url = None

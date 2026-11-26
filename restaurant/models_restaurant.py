@@ -310,6 +310,12 @@ class Restaurant(models.Model):
         sub = RestaurantSubscription.objects.filter(restaurant_owner=self.main_owner or owner).first()
         if sub and not sub.is_active:
             return None
+        # A branch blocked on its own by the system admin (main restaurant still fine)
+        if (not self.is_main_restaurant and self.branch_owner_id
+                and self.branch_owner_id != self.main_owner_id):
+            own = RestaurantSubscription.objects.filter(restaurant_owner_id=self.branch_owner_id).first()
+            if own and (own.is_blocked_by_admin or own.subscription_status == 'blocked'):
+                return None
         return owner
 
     @classmethod

@@ -3,6 +3,7 @@ REST API for Print Clients
 Allows restaurant's local print client to fetch and process print jobs
 """
 from rest_framework import serializers, viewsets, status
+from mobile_api.permissions import IsSubscriptionActive
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, BasePermission
@@ -81,7 +82,7 @@ class PrintJobViewSet(viewsets.ReadOnlyModelViewSet):
     below: nobody can rewrite a queued receipt's content or delete jobs through the API.
     """
     serializer_class = PrintJobSerializer
-    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaff]
+    permission_classes = [IsAuthenticated, IsSubscriptionActive, IsRestaurantOwnerOrStaff]
     throttle_classes = [PrintClientRateThrottle]
     
     def get_queryset(self):

@@ -63,6 +63,12 @@ def login(request):
         logger.warning('Mobile login locked out for username: %s', username)
         return _locked_out_response()
     if not user:
+        # Right password but the account is switched off: say why (restaurant blocked,
+        # subscription ended, or disabled by the owner) instead of "invalid password".
+        from accounts.views import _subscription_blocked_login_reason
+        _inactive = _subscription_blocked_login_reason(getattr(request, '_request', request), username, password)
+        if _inactive:
+            return Response({'error': _inactive, 'code': 'access_blocked'}, status=status.HTTP_403_FORBIDDEN)
         if getattr(request, 'axes_locked_out', False) or _is_locked_out(request, username):
             # This failed attempt was the one that triggered the lockout.
             logger.warning('Mobile login locked out for username: %s', username)
@@ -86,6 +92,10 @@ def login(request):
     # no subscription of their own: resolve the governing owner exactly as the
     # IsSubscriptionActive permission does (the parent restaurant's main owner).
     if not user.is_customer():
+        from ..permissions import branch_block_reason
+        _branch_reason = branch_block_reason(user)
+        if _branch_reason:
+            return Response({'error': _branch_reason, 'code': 'access_blocked'}, status=status.HTTP_403_FORBIDDEN)
         from ..permissions import resolve_subscription_owner
         sub_owner = resolve_subscription_owner(user) if owner else None
         if sub_owner:
@@ -101,7 +111,10 @@ def login(request):
             # the end date (+ grace period) even when the status still says 'active'.
             if not sub.is_active:
                 return Response(
-                    {'error': 'Your restaurant subscription is not active. Please contact support.'},
+                    {'error': (f"Restaurant access blocked: {sub.block_reason or 'Blocked by administrator'}"
+                               if sub.is_blocked_by_admin
+                               else 'Your restaurant subscription is not active. Please contact support.'),
+                     'code': 'access_blocked'},
                     status=status.HTTP_403_FORBIDDEN,
                 )
 
@@ -124,7 +137,7 @@ def login(request):
 
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated, IsSubscriptionActive])
+@permission_classes([IsAuthenticated])  # a blocked person must still be able to log out
 def logout(request):
     """Invalidate the current token and stop push notifications to this device."""
     try:
@@ -162,7 +175,7 @@ def save_push_token(request):
 
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, IsSubscriptionActive])
 def save_language(request):
     """Remember the language this person chose ('en' / 'sw') for notifications and texts."""
     language = request.data.get('language')

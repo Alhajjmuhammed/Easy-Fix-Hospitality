@@ -86,17 +86,31 @@ client.interceptors.response.use(
       }
     }
     if (error.response?.status === 403) {
-      const msg = error.response?.data?.error || '';
-      if (msg.includes('subscription') || msg.includes('Subscription')) {
-        if (!_logoutInProgress) {
-          _logoutInProgress = true;
-          clearClientAuth();
-          try {
-            const { useAuthStore } = require('../store/useAuthStore');
-            useAuthStore.getState().logout().finally(() => { _logoutInProgress = false; });
-          } catch (_) {
-            _logoutInProgress = false;
-          }
+      // Restaurant blocked, subscription ended or branch switched off: the server answers
+      // {error: 'access_blocked', message: <reason>} (older servers: an error text that
+      // mentions the subscription). Log out and show the reason on the login screen.
+      // The login request itself is left to the login screen, which shows its error.
+      const data = error.response?.data || {};
+      const errText = typeof data.error === 'string' ? data.error : '';
+      const isBlocked = errText === 'access_blocked' || data.code === 'access_blocked'
+        || /subscription/i.test(errText);
+      const isLogin = error.config?.url?.includes('/auth/login/');
+      if (isBlocked && !isLogin && !_logoutInProgress) {
+        _logoutInProgress = true;
+        clearClientAuth();
+        const reason = (typeof data.message === 'string' && data.message)
+          || (errText !== 'access_blocked' ? errText : '')
+          || 'Your restaurant subscription has expired or is inactive';
+        try {
+          const { useAuthStore } = require('../store/useAuthStore');
+          useAuthStore.getState().logout()
+            .finally(() => {
+              _logoutInProgress = false;
+              // Shown (translated) under the login form
+              useAuthStore.setState({ error: reason });
+            });
+        } catch (_) {
+          _logoutInProgress = false;
         }
       }
     }

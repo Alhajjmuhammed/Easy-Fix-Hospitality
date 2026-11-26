@@ -137,7 +137,7 @@ def my_points_web(request):
 
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, IsSubscriptionActive])
 def my_points_api(request):
     programs = _my_points(request.user)
     return Response({'programs': programs, 'code': _code_for(request.user, programs)})

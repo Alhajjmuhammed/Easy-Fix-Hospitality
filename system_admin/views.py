@@ -1392,30 +1392,19 @@ def block_restaurant(request, restaurant_id):
 
     if request.method == 'POST':
         try:
-            # Get or create subscription
             subscription, created = RestaurantSubscription.objects.get_or_create(
                 restaurant_owner=restaurant_owner,
                 defaults={
-                    'subscription_status': 'blocked',
+                    'subscription_status': 'active',
                     'subscription_start_date': timezone.now().date(),
                     'subscription_end_date': timezone.now().date() + timedelta(days=30)
                 }
             )
-            
-            if not created:
-                old_status = subscription.subscription_status
-                subscription.subscription_status = 'blocked'
-                subscription.save()
-                
-                # Log the blocking action
-                SubscriptionLog.objects.create(
-                    subscription=subscription,
-                    action='blocked',
-                    description=f"Restaurant blocked by administrator",
-                    old_status=old_status,
-                    new_status='blocked',
-                    performed_by=request.user
-                )
+            # The model's block: marks it blocked by the admin with the reason AND switches off
+            # the owner's and staff accounts (remembered, so Unblock restores exactly them).
+            # Web pages and the app stop at once; live screens are refused when they (re)connect.
+            reason = (request.POST.get('reason') or '').strip()[:300] or 'Blocked by administrator'
+            subscription.block_restaurant(reason=reason, blocked_by=request.user)
             
             messages.success(request, f'Restaurant "{restaurant_name}" has been blocked successfully.')
             
@@ -1442,10 +1431,15 @@ def unblock_restaurant(request, restaurant_id):
                 subscription = restaurant_owner.subscription
                 old_status = subscription.subscription_status
                 
-                # Determine new status based on dates (the grace period still counts)
+                # Determine new status based on dates (the grace period still counts).
+                # A branch has no paid period of its own (it follows the main restaurant),
+                # so unblocking a branch always makes it active again.
+                # (a main owner running one of his branches himself is NOT a branch here)
+                is_branch = (restaurant_owner.role.name == 'branch_owner' and Restaurant.objects.filter(
+                    branch_owner=restaurant_owner, parent_restaurant__isnull=False).exists())
                 current_date = timezone.now().date()
                 grace_end = subscription.subscription_end_date + timedelta(days=subscription.grace_period_days)
-                if current_date <= grace_end:
+                if is_branch or current_date <= grace_end:
                     new_status = 'active'
                 else:
                     new_status = 'expired'
@@ -1458,7 +1452,7 @@ def unblock_restaurant(request, restaurant_id):
                     subscription.save()
                     # Unblocked into an active state: switch back on the owner and the
                     # staff the block/expiry switched off (not staff disabled on purpose)
-                    if subscription.is_active:
+                    if subscription.is_active or (is_branch and new_status == 'active'):
                         subscription.reactivate_suspended_users()
                 
                 # Log the unblocking action
@@ -1509,12 +1503,13 @@ def extend_subscription(request, restaurant_id):
                 extend_from = max(subscription.subscription_end_date, current_date)
                 subscription.subscription_end_date = extend_from + timedelta(days=days_to_extend)
                 
-                # Update status if necessary
-                if subscription.subscription_status in ['expired', 'blocked']:
-                    old_status = subscription.subscription_status
+                # Update status if necessary. A restaurant the admin BLOCKED stays blocked
+                # (extra days are added, but only "Unblock" lifts a deliberate block —
+                # otherwise it would look active while still blocked, with no Unblock button).
+                old_status = subscription.subscription_status
+                still_blocked = subscription.is_blocked_by_admin
+                if subscription.subscription_status in ['expired', 'blocked'] and not still_blocked:
                     subscription.subscription_status = 'active'
-                else:
-                    old_status = subscription.subscription_status
                 
                 with transaction.atomic():
                     subscription.save()
@@ -1534,6 +1529,8 @@ def extend_subscription(request, restaurant_id):
                 )
                 
                 messages.success(request, f'Subscription for "{restaurant_name}" extended by {days_to_extend} days until {subscription.subscription_end_date}.')
+                if still_blocked:
+                    messages.warning(request, f'"{restaurant_name}" is still BLOCKED. Press Unblock to let the owner and staff work again.')
             else:
                 # Create new subscription
                 end_date = timezone.now().date() + timedelta(days=days_to_extend)

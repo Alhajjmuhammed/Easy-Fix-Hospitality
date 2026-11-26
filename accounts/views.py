@@ -161,6 +161,11 @@ def _subscription_blocked_login_reason(request, username, password):
     from .models import RestaurantSubscription
     subscription = RestaurantSubscription.objects.filter(restaurant_owner=sub_owner).first()
     if subscription is None or subscription.is_active:
+        # A branch blocked on its own (main restaurant fine) also gets its reason shown
+        from mobile_api.permissions import branch_block_reason
+        branch_reason = branch_block_reason(candidate)
+        if branch_reason:
+            return branch_reason
         return None  # inactive for another reason (e.g. disabled by the owner)
     if subscription.is_blocked_by_admin:
         reason = f"Restaurant access blocked: {subscription.block_reason}" if subscription.block_reason \

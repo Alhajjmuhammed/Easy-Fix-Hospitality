@@ -10,6 +10,18 @@ from restaurant_system.db_utils import managed_owner_ids
 
 logger = logging.getLogger(__name__)
 
+
+@database_sync_to_async
+def _access_blocked(user):
+    """True when this owner/staff member's restaurant (or branch) is blocked, expired or
+    switched off — the same rule as the web pages and the app API. Customers never are."""
+    from mobile_api.permissions import subscription_block_reason
+    try:
+        return subscription_block_reason(user) is not None
+    except Exception:
+        logger.exception('WebSocket subscription check failed')
+        return True
+
 class OrderConsumer(AsyncWebsocketConsumer):
     async def connect(self):
         """Connect to WebSocket and join order group"""
@@ -24,6 +36,10 @@ class OrderConsumer(AsyncWebsocketConsumer):
                 await self.close(code=4001)
                 return
             
+            if await _access_blocked(user):
+                await self.close(code=4003)
+                return
+
             # Verify user has access to this order
             has_permission = await self.check_order_permission(user, self.order_id)
             if not has_permission:
@@ -237,6 +253,10 @@ class RestaurantConsumer(AsyncWebsocketConsumer):
                 logger.warning(f"User {user.username} attempted unauthorized restaurant WebSocket connection")
                 await self.close(code=4003)
                 return
+            if await _access_blocked(user):
+                logger.info(f"Restaurant WebSocket refused for {user.username}: restaurant access blocked")
+                await self.close(code=4003)
+                return
             
             # Get owner_id from URL parameters
             self.owner_id = self.scope['url_route']['kwargs'].get('owner_id')
@@ -436,6 +456,10 @@ class DeliveryConsumer(AsyncWebsocketConsumer):
             user = self.scope.get('user')
             if not user or user == AnonymousUser() or not user.is_authenticated:
                 await self.close(code=4001)
+                return
+
+            if await _access_blocked(user):
+                await self.close(code=4003)
                 return
 
             allowed = await self.check_permission(user, self.order_id)

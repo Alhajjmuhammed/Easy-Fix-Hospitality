@@ -30,6 +30,62 @@ def _branch_subscription_owner(branch_owner):
     return branch_owner
 
 
+def branch_block_reason(u):
+    """
+    A branch can be blocked on its own by the system admin ("Block" on the branch owner):
+    that stops the branch owner and the branch's staff, while the main restaurant and its
+    other branches keep working. A branch has no paid period of its own, so only an
+    explicit block counts here — never the dates on the branch's record.
+    Returns the reason text, or None when the branch is not blocked.
+    """
+    role = u.role.name if getattr(u, 'role', None) else None
+    if role == 'branch_owner':
+        branch_owner = u
+    else:
+        direct = getattr(u, 'owner', None)
+        if direct is None or not getattr(direct, 'role', None) or direct.role.name != 'branch_owner':
+            return None
+        branch_owner = direct
+    from accounts.models import RestaurantSubscription
+    sub = RestaurantSubscription.objects.filter(restaurant_owner=branch_owner).first()
+    if sub and (sub.is_blocked_by_admin or sub.subscription_status == 'blocked'):
+        return f"Branch access blocked: {sub.block_reason or 'Blocked by administrator'}"
+    # Branch switched off ("Deactivate" by the system admin or the main owner): its owner
+    # and staff stop too. The main restaurant and the other branches are not affected.
+    from restaurant.models_restaurant import Restaurant as _R
+    branches = _R.objects.filter(branch_owner=branch_owner, parent_restaurant__isnull=False)
+    if branches.exists() and not branches.filter(is_active=True).exists():
+        return 'This branch has been switched off. Please contact the restaurant owner.'
+    return None
+
+
+def subscription_block_reason(u):
+    """
+    Why this person may not use the system right now, or None when they may.
+    One rule for every way in (web pages, app API, app login, live screens, print queue):
+    owners and staff are stopped when their restaurant's subscription is blocked, past its
+    end date (+ grace) or not started — branches follow the main restaurant — and when
+    their own branch was blocked by the system admin. Customers and admins are never stopped.
+    """
+    if not getattr(u, 'is_authenticated', False) or u.is_superuser:
+        return None
+    role = u.role.name if getattr(u, 'role', None) else None
+    if role in (None, 'customer', 'administrator'):
+        return None
+    owner = resolve_subscription_owner(u)
+    if not owner:
+        if role == 'delivery_rider':
+            return None  # "global" rider (no restaurant): delivers for any restaurant
+        return 'No restaurant associated with this account. Contact your administrator.'
+    from accounts.models import RestaurantSubscription
+    sub = RestaurantSubscription.objects.filter(restaurant_owner=owner).first()
+    if sub is not None and not sub.is_active:
+        if sub.is_blocked_by_admin:
+            return f"Restaurant access blocked: {sub.block_reason or 'Blocked by administrator'}"
+        return "Your restaurant subscription has expired or is inactive"
+    return branch_block_reason(u)
+
+
 class IsSubscriptionActive(BasePermission):
     """
     Blocks access for restaurant owners and staff whose subscription is
@@ -44,40 +100,12 @@ class IsSubscriptionActive(BasePermission):
         u = request.user
         if not u.is_authenticated:
             return True  # authentication permission handles unauthenticated users
-
-        # Superusers and customers are never subscription-blocked
-        if u.is_superuser:
+        reason = subscription_block_reason(u)
+        if reason is None:
             return True
-        if not hasattr(u, 'role') or not u.role:
-            return True
-        if u.role.name == 'customer':
-            return True
-
-        # Determine which owner's subscription to check
-        owner = resolve_subscription_owner(u)
-
-        if not owner:
-            # Staff with no restaurant assignment should not be granted access
-            raise PermissionDenied({'error': 'No restaurant associated with this account. Contact your administrator.'})
-
-        try:
-            from accounts.models import RestaurantSubscription
-            sub = RestaurantSubscription.objects.get(restaurant_owner=owner)
-            if not sub.is_active:
-                raise PermissionDenied(
-                    detail={
-                        'error': 'access_blocked',
-                        'message': (
-                            f"Restaurant access blocked: {sub.block_reason}"
-                            if sub.is_blocked_by_admin
-                            else "Your restaurant subscription has expired or is inactive"
-                        ),
-                    }
-                )
-        except RestaurantSubscription.DoesNotExist:
-            pass  # no subscription record → allow (middleware auto-creates one)
-
-        return True
+        if reason.startswith('No restaurant associated'):
+            raise PermissionDenied({'error': reason})
+        raise PermissionDenied(detail={'error': 'access_blocked', 'message': reason})
 
 
 class IsStaffUser(BasePermission):

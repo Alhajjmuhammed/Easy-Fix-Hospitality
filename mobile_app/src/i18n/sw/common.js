@@ -38,4 +38,12 @@ export default {
   'Pickup': 'Kuchukua mwenyewe',
   'Order Number': 'Namba ya oda',
   'Order Again': 'Agiza tena',
+  // Server messages shown on the login screen (restaurant blocked / subscription ended)
+  'Your restaurant subscription has expired or is inactive': 'Usajili wa mgahawa wako umeisha au haufanyi kazi',
+  'Your restaurant subscription is not active. Please contact support.': 'Usajili wa mgahawa wako haufanyi kazi. Tafadhali wasiliana na msaada.',
+  'Restaurant access blocked: Blocked by administrator': 'Mgahawa umezuiwa: Umezuiwa na msimamizi',
+  'Branch access blocked: Blocked by administrator': 'Tawi limezuiwa: Limezuiwa na msimamizi',
+  'This branch has been switched off. Please contact the restaurant owner.': 'Tawi hili limezimwa. Tafadhali wasiliana na mmiliki wa mgahawa.',
+  'Invalid username or password.': 'Jina la mtumiaji au nenosiri si sahihi.',
+  'This account is inactive.': 'Akaunti hii haifanyi kazi.',
 };

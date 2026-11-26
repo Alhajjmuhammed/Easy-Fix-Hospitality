@@ -65,7 +65,18 @@ class SubscriptionAccessMiddleware(MiddlewareMixin):
             if role_name in owner_roles or role_name in staff_roles:
                 # Log this for debugging
                 logger.debug(f"Checking subscription access for {request.user.username} (role: {role_name})")
-                return self._check_subscription_access(request)
+                blocked = self._check_subscription_access(request)
+                if blocked is not None:
+                    return blocked
+                # A branch blocked on its own by the system admin stops its owner and staff
+                try:
+                    from mobile_api.permissions import branch_block_reason
+                    reason = branch_block_reason(request.user)
+                except Exception:
+                    logger.exception('Branch block check failed for %s', request.user.pk)
+                    reason = 'System error verifying subscription. Please try again.'  # fail closed
+                if reason:
+                    return self._redirect_to_blocked_page(request, reason)
                 
         return None
     
@@ -137,6 +148,8 @@ class SubscriptionAccessMiddleware(MiddlewareMixin):
                         # Staff of regular owner or main_owner
                         restaurant_owner = direct_owner
                         logger.debug(f"Staff {request.user.username} - checking owner {restaurant_owner.username}'s subscription")
+                elif role_name == 'delivery_rider':
+                    return None  # "global" rider (no restaurant): delivers for any restaurant
                 else:
                     logger.warning(f"Staff {request.user.username} has NO OWNER!")
             else:

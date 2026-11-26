@@ -16,7 +16,7 @@ Token authentication with expiry.
 from datetime import timedelta
 from django.utils import timezone
 from rest_framework.authentication import TokenAuthentication
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 
 TOKEN_EXPIRE_DAYS = 15
 MOBILE_API_PREFIX = '/api/v1/'
@@ -29,6 +29,24 @@ class ExpiringTokenAuthentication(TokenAuthentication):
     Drop-in replacement for TokenAuthentication.
     Applies a 15-day expiry on every path except the Print Client's print-jobs API.
     """
+
+    def authenticate_credentials(self, key):
+        # DRF refuses a switched-off account here, before authenticate() can explain why.
+        # Switched off because the restaurant was blocked / its days ran out: answer 403
+        # access_blocked with the reason, so the app logs out and shows it.
+        try:
+            return super().authenticate_credentials(key)
+        except AuthenticationFailed:
+            token = self.get_model().objects.select_related('user').filter(key=key).first()
+            if token is not None and not token.user.is_active:
+                try:
+                    from .permissions import subscription_block_reason
+                    reason = subscription_block_reason(token.user)
+                except Exception:
+                    reason = None
+                if reason:
+                    raise PermissionDenied({'error': 'access_blocked', 'message': reason})
+            raise
 
     def authenticate(self, request):
         result = super().authenticate(request)
