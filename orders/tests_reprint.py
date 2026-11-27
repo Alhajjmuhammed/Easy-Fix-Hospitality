@@ -81,6 +81,9 @@ class ReprintTests(TestCase):
             p.start()
         self.A = Tenant('ra')
         self.B = Tenant('rb')
+        # A.'s Print Client is running (it polls every 5 s); B. has none
+        from orders.printing import mark_print_client_seen
+        mark_print_client_seen(self.A.owner.pk)
 
     def tearDown(self):
         for p in self._p:
@@ -129,29 +132,46 @@ class ReprintTests(TestCase):
         self.assertTrue(r.json()['payment']['is_voided'])
 
     # ------------------------------------------------------------------ station tickets (app → queue)
-    def test_first_station_print_is_plain_second_is_marked_reprint(self):
+    # ------------------------------------------------------------------ station tickets (app → queue)
+    def test_station_print_marks_only_after_the_original_really_printed(self):
         o = self.A.order()
         url = f'/api/v1/orders/{o.id}/print-station-ticket/'
         r1 = Client().post(url, **self.app(self.A.kitchen))
-        r2 = Client().post(url, **self.app(self.A.kitchen))
         self.assertTrue(r1.json().get('success'), r1.content)
-        self.assertTrue(r2.json().get('success'), r2.content)
-        jobs = list(PrintJob.objects.filter(order=o, job_type='kot').order_by('id'))
-        self.assertEqual(len(jobs), 2)
-        self.assertNotIn('REPRINT', jobs[0].content)
-        self.assertIn('REPRINT - COPY', jobs[1].content)
-        self.assertIn('DO NOT PREPARE AGAIN', jobs[1].content)
-        self.assertIn(self.A.food.name, jobs[1].content)
-        self.assertNotIn(self.A.drink.name, jobs[1].content)          # kitchen ticket: kitchen items only
+        first = PrintJob.objects.get(order=o, job_type='kot')
+        self.assertNotIn('REPRINT', first.content)
+        # pressed again while the first one has NOT printed yet: no "do not prepare" note
+        Client().post(url, **self.app(self.A.kitchen))
+        second = PrintJob.objects.filter(order=o, job_type='kot').order_by('-id').first()
+        self.assertNotIn('DO NOT PREPARE AGAIN', second.content)
+        # the Print Client confirms the first one: now a copy says so
+        PrintJob.objects.filter(pk=first.pk).update(status='completed')
+        Client().post(url, **self.app(self.A.kitchen))
+        third = PrintJob.objects.filter(order=o, job_type='kot').order_by('-id').first()
+        self.assertIn('REPRINT - COPY', third.content)
+        self.assertIn('ALREADY PRINTED - DO NOT PREPARE AGAIN', third.content)
+        self.assertIn(self.A.food.name, third.content)
+        self.assertNotIn(self.A.drink.name, third.content)          # kitchen ticket: kitchen items only
 
-    def test_reprint_after_automatic_ticket_is_marked(self):
+    def test_app_print_refused_when_print_client_not_running(self):
+        cache.clear()                                                # Print Client never polled
         o = self.A.order()
-        from orders.printing import create_print_job, _generate_bot_content
-        create_print_job(self.A.owner, 'bot', _generate_bot_content(o), order=o)   # the automatic one
-        r = Client().post(f'/api/v1/orders/{o.id}/print-station-ticket/', **self.app(self.A.bar))
-        self.assertTrue(r.json().get('success'), r.content)
-        last = PrintJob.objects.filter(order=o, job_type='bot').order_by('-id').first()
-        self.assertIn('REPRINT - COPY', last.content)
+        r = Client().post(f'/api/v1/orders/{o.id}/print-station-ticket/', **self.app(self.A.kitchen))
+        self.assertFalse(r.json().get('success'))
+        self.assertIn('Print Client is not running', r.json()['message'])
+        _, p = self.A.paid()
+        r = Client().post(f'/api/v1/payments/{p.id}/reprint/', **self.app(self.A.cashier))
+        self.assertFalse(r.json().get('success'))
+        self.assertFalse(PrintJob.objects.exists())
+
+    def test_print_client_poll_marks_it_running(self):
+        cache.clear()
+        from orders.printing import print_client_connected
+        self.assertFalse(print_client_connected(self.A.owner))
+        r = Client().get('/orders/api/print-jobs/pending/', **self.app(self.A.owner))
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(print_client_connected(self.A.owner))
+        self.assertFalse(print_client_connected(self.B.owner))
 
     def test_station_ticket_refused_for_cancelled_order_and_other_restaurant(self):
         o = self.A.order(status='cancelled')
@@ -162,67 +182,148 @@ class ReprintTests(TestCase):
         self.assertEqual(r.status_code, 404)
         self.assertFalse(PrintJob.objects.exists())
 
-    # ------------------------------------------------------------------ web pages
-    def test_web_receipt_reprint_page_is_marked_copy(self):
+    # ------------------------------------------------------------------ web: tickets
+    def _onload(self, html):
+        return html.split('setTimeout(function() {')[1][:120]
+
+    def test_web_reprint_goes_straight_to_station_printer_no_window_no_repeat_on_refresh(self):
+        o = self.A.order()
+        c = self.web(self.A.kitchen)
+        r = c.post(f'/orders/kot/reprint/{o.id}/')                  # the button
+        self.assertEqual(r.status_code, 302)
+        page = c.get(r.headers['Location']).content.decode()          # the page shown after it
+        self.assertIn('Copy sent to the station printer', page)
+        self.assertNotIn('window.print();', self._onload(page), 'no printer-choice window')
+        self.assertEqual(PrintJob.objects.filter(order=o, job_type='kot').count(), 1)
+        self.assertIn('REPRINT - COPY', PrintJob.objects.get(order=o).content)
+        self.assertIn('ORIGINAL MAY NOT HAVE PRINTED', PrintJob.objects.get(order=o).content)
+        page = c.get(f'/orders/kot/reprint/{o.id}/').content.decode()  # refresh / restored tab
+        self.assertEqual(PrintJob.objects.filter(order=o).count(), 1, 'a refresh must not print again')
+        self.assertNotIn('window.print();', self._onload(page))
+
+    def test_web_print_button_first_plain_then_copy_after_it_printed(self):
+        o = self.A.order()
+        c = self.web(self.A.bar)
+        r = c.post(f'/orders/bot/{o.id}/')
+        page = c.get(r.headers['Location']).content.decode()
+        self.assertIn('Sent to the station printer', page)
+        self.assertNotIn('window.print();', self._onload(page))
+        first = PrintJob.objects.get(order=o, job_type='bot')
+        self.assertNotIn('REPRINT', first.content)
+        PrintJob.objects.filter(pk=first.pk).update(status='completed')
+        r = c.post(f'/orders/bot/{o.id}/')
+        page = c.get(r.headers['Location']).content.decode()
+        second = PrintJob.objects.filter(order=o, job_type='bot').order_by('-id').first()
+        self.assertIn('ALREADY PRINTED - DO NOT PREPARE AGAIN', second.content)
+        self.assertIn('REPRINT - COPY', page)                         # the page says it too
+
+    def test_web_without_print_client_uses_this_computers_print_window(self):
+        cache.clear()
+        o = self.A.order()
+        c = self.web(self.A.kitchen)
+        r = c.post(f'/orders/kot/reprint/{o.id}/')
+        page = c.get(r.headers['Location']).content.decode()
+        self.assertFalse(PrintJob.objects.exists(), 'nothing queued that would print much later')
+        self.assertIn('The Print Client is not running', page)
+        self.assertIn('window.print();', self._onload(page))
+
+    def test_web_without_print_client_browser_copy_is_marked_correctly(self):
+        cache.clear()
+        o = self.A.order()
+        c = self.web(self.A.kitchen)
+        # original never printed: the browser copy must NOT say "do not prepare again"
+        page = c.get(c.post(f'/orders/kot/reprint/{o.id}/').headers['Location']).content.decode()
+        self.assertIn('Original may not have printed', page)
+        self.assertNotIn('Already sent - do not prepare again', page)
+        # original did print: the browser copy says so, also from the first-print button
+        from orders.printing import create_print_job, _generate_kot_content
+        job = create_print_job(self.A.owner, 'kot', _generate_kot_content(o), order=o)
+        PrintJob.objects.filter(pk=job.pk).update(status='completed')
+        page = c.get(c.post(f'/orders/kot/{o.id}/').headers['Location']).content.decode()
+        self.assertIn('REPRINT - COPY', page)
+        self.assertIn('Already sent - do not prepare again', page)
+
+    def test_tickets_queued_while_print_client_off_are_marked_check_first(self):
+        from orders.printing import create_print_job, _generate_kot_content, mark_queued_tickets_check_first
+        o = self.A.order()
+        job = create_print_job(self.A.owner, 'kot', _generate_kot_content(o), order=o)
+        mark_queued_tickets_check_first(o)
+        mark_queued_tickets_check_first(o)                            # never twice
+        job.refresh_from_db()
+        self.assertIn('MAY BE PRINTED ALREADY - CHECK FIRST', job.content)
+        self.assertEqual(job.content.count('REPRINT - COPY'), 2)      # one banner: top + bottom
+
+    def test_dead_cache_counts_as_print_client_running(self):
+        from orders import printing
+        with mock.patch('django.core.cache.cache.get', return_value=None), \
+                mock.patch('django.core.cache.cache.set'):
+            self.assertTrue(printing.print_client_connected(self.B.owner))
+
+    def test_web_plain_link_first_print_still_opens_browser_window(self):
+        """The order-confirmation fallback popup opens the ticket with a plain GET."""
+        o = self.A.order()
+        page = self.web(self.A.kitchen).get(f'/orders/kot/{o.id}/').content.decode()
+        self.assertIn('window.print();', self._onload(page))
+        self.assertFalse(PrintJob.objects.exists())
+
+    def test_web_tickets_cancelled_and_foreign_refused(self):
+        cancelled = self.A.order(status='cancelled')
+        for url in (f'/orders/kot/{cancelled.id}/', f'/orders/kot/reprint/{cancelled.id}/'):
+            r = self.web(self.A.kitchen).post(url)
+            self.assertEqual(r.status_code, 302)
+            self.assertIn('/orders/kitchen/', r.headers['Location'])
+        foreign = self.B.order()
+        r = self.web(self.A.kitchen).post(f'/orders/kot/reprint/{foreign.id}/')
+        self.assertEqual(r.status_code, 404)
+        self.assertFalse(PrintJob.objects.exists())
+
+    def test_web_buttons_post_with_csrf(self):
+        page = self.web(self.A.kitchen).get('/orders/kitchen/').content.decode()
+        self.assertIn('a[data-print-post]', page)
+        c = Client(enforce_csrf_checks=True)
+        c.force_login(self.A.kitchen)
+        o = self.A.order()
+        r = c.post(f'/orders/kot/reprint/{o.id}/')                     # no token: refused
+        self.assertNotEqual(r.status_code, 200)
+        self.assertNotIn('/orders/kot/reprint/', r.headers.get('Location', ''))
+        self.assertFalse(PrintJob.objects.exists())
+
+    # ------------------------------------------------------------------ web: receipts
+    def test_web_receipt_reprint_to_receipt_printer_and_page_says_so(self):
         _, p = self.A.paid()
-        r = self.web(self.A.cashier).get(f'/cashier/reprint/{p.id}/')
-        self.assertEqual(r.status_code, 200)
-        html = r.content.decode()
+        c = self.web(self.A.cashier)
+        r = c.post(f'/cashier/reprint/{p.id}/')
+        self.assertEqual(r.status_code, 302)
+        html = c.get(r.headers['Location']).content.decode()
+        self.assertIn('Copy sent to the receipt printer', html)
         self.assertIn('REPRINT - COPY', html)
         self.assertIn('Duplicate of receipt #%06d' % p.id, html)
-        # the original receipt page is not marked
+        job = PrintJob.objects.get(payment=p, job_type='receipt')
+        self.assertIn('DUPLICATE OF RECEIPT #%06d' % p.id, job.content)
+        c.get(f'/cashier/reprint/{p.id}/')                              # refresh
+        self.assertEqual(PrintJob.objects.filter(payment=p).count(), 1)
+
+    def test_web_original_receipt_page_not_marked(self):
+        _, p = self.A.paid()
         r = self.web(self.A.cashier).get(f'/cashier/receipt/{p.id}/')
-        if r.status_code == 200:
-            self.assertNotIn('REPRINT - COPY', r.content.decode())
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn('REPRINT - COPY', r.content.decode())
 
     def test_web_voided_and_foreign_receipts_refused(self):
         _, voided = self.A.paid(voided=True)
-        r = self.web(self.A.cashier).get(f'/cashier/reprint/{voided.id}/')
+        r = self.web(self.A.cashier).post(f'/cashier/reprint/{voided.id}/')
         self.assertEqual(r.status_code, 302)
+        self.assertNotIn('reprint', r.headers['Location'])
         _, foreign = self.B.paid()
-        r = self.web(self.A.cashier).get(f'/cashier/reprint/{foreign.id}/')
+        r = self.web(self.A.cashier).post(f'/cashier/reprint/{foreign.id}/')
         self.assertEqual(r.status_code, 404)
-
-    def test_web_station_reprints_marked_and_cancelled_refused(self):
-        o = self.A.order()
-        for path, user in (('kot', self.A.kitchen), ('bot', self.A.bar)):
-            r = self.web(user).get(f'/orders/{path}/reprint/{o.id}/')
-            self.assertEqual(r.status_code, 200, path)
-            self.assertIn('REPRINT - COPY', r.content.decode(), path)
-            self.assertIn('Already sent - do not prepare again', r.content.decode(), path)
-        cancelled = self.A.order(status='cancelled')
-        r = self.web(self.A.kitchen).get(f'/orders/kot/reprint/{cancelled.id}/')
-        self.assertEqual(r.status_code, 302)
-        foreign = self.B.order()
-        r = self.web(self.A.kitchen).get(f'/orders/kot/reprint/{foreign.id}/')
-        self.assertEqual(r.status_code, 404)
-
-    # ------------------------------------------------------------------ same printer as the original
-    def test_web_receipt_reprint_goes_to_the_receipt_printer(self):
-        _, p = self.A.paid()
-        r = self.web(self.A.cashier).get(f'/cashier/reprint/{p.id}/')
-        self.assertEqual(r.status_code, 200)
-        job = PrintJob.objects.get(payment=p, job_type='receipt')
-        self.assertIn('REPRINT - COPY', job.content)
-        self.assertIn('DUPLICATE OF RECEIPT', job.content)
-
-    def test_web_ticket_reprint_goes_straight_to_the_station_printer_no_print_window(self):
-        for auto in (True, False):   # whatever the automatic-print setting is
-            Restaurant.objects.filter(pk=self.A.r.pk).update(auto_print_kot=auto)
-            o = self.A.order()
-            r = self.web(self.A.kitchen).get(f'/orders/kot/reprint/{o.id}/')
-            self.assertEqual(r.status_code, 200)
-            html = r.content.decode()
-            job = PrintJob.objects.get(order=o, job_type='kot')
-            self.assertIn('REPRINT - COPY', job.content)
-            self.assertIn('Copy sent to the station printer', html)
-            onload = html.split('setTimeout(function() {')[1][:120]
-            self.assertNotIn('window.print();', onload, 'no browser print window on reprint')
+        self.assertFalse(PrintJob.objects.exists())
 
     def test_swahili_reprint_marks(self):
         self.A.kitchen.language = 'sw'
         self.A.kitchen.save(update_fields=['language'])
         o = self.A.order()
-        r = self.web(self.A.kitchen).get(f'/orders/kot/reprint/{o.id}/', HTTP_ACCEPT_LANGUAGE='sw')
-        self.assertEqual(r.status_code, 200)
-        self.assertIn('NAKALA - IMECHAPISHWA TENA', r.content.decode())
+        c = self.web(self.A.kitchen)
+        r = c.post(f'/orders/kot/reprint/{o.id}/', HTTP_ACCEPT_LANGUAGE='sw')
+        page = c.get(r.headers['Location'], HTTP_ACCEPT_LANGUAGE='sw').content.decode()
+        self.assertIn('NAKALA - IMECHAPISHWA TENA', page)

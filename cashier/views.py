@@ -912,11 +912,11 @@ def reprint_receipt(request, payment_id):
         # The money was given back: no receipt may be printed for it any more
         messages.error(request, "This payment was voided. Its receipt cannot be reprinted.")
         return redirect('cashier:dashboard')
-    from orders.views import _send_receipt_copy_to_printer
-    _send_receipt_copy_to_printer(request, payment)
+    from orders.views import _receipt_print_page
+    _rp = _receipt_print_page(request, payment)   # Reprint button: copy to the receipt printer
+    if not isinstance(_rp, dict):
+        return _rp
 
-    # Add a message indicating this is a reprint
-    messages.info(request, f"Reprinting receipt #{payment.id:06d}")
 
     order = payment.order
     
@@ -935,6 +935,7 @@ def reprint_receipt(request, payment_id):
         'change_amount': change_amount,
         'remaining_balance': remaining_balance,
     }
+    context.update(_rp)
 
     return render(request, 'cashier/receipt.html', context)
 

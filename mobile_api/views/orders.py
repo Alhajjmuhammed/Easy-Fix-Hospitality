@@ -926,7 +926,9 @@ def print_station_ticket(request, order_id):
         return Response({'error': 'Cannot print ticket for a cancelled order.'}, status=400)
 
     try:
-        from orders.printing import reprint_station_ticket
+        from orders.printing import reprint_station_ticket, print_client_connected, get_restaurant_print_settings
+        if not print_client_connected(get_restaurant_print_settings(order).get('owner')):
+            return Response({'success': False, 'message': 'The Print Client is not running on the restaurant computer, so nothing would print. Start it, or print from this phone.'})
         result = reprint_station_ticket(order, station)
         if result.get('printed'):
             return Response({'success': True, 'message': f'{station.upper()} ticket printed for Order #{order.order_number}'})

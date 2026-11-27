@@ -483,7 +483,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
                                 <span class="kds-timer-val">{{ order.created_at|date:"H:i" }}</span>
                             </span>
                             <div class="kds-actions">
-                                <a href="{% url 'orders:print_kot' order.id %}" target="_blank" class="kds-btn kds-btn-kot">
+                                <a data-print-post href="{% url 'orders:print_kot' order.id %}" target="_blank" class="kds-btn kds-btn-kot">
                                     <i class="fas fa-print"></i> KOT
                                 </a>
                                 <form method="post" action="{% url 'orders:update_order_status' order.id %}" style="margin:0;">
@@ -545,7 +545,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
                                       data-start-time="{{ order.confirmed_at|date:'c'|default:order.created_at|date:'c' }}">…</span>
                             </span>
                             <div class="kds-actions">
-                                <a href="{% url 'orders:print_kot' order.id %}" target="_blank" class="kds-btn kds-btn-kot">
+                                <a data-print-post href="{% url 'orders:print_kot' order.id %}" target="_blank" class="kds-btn kds-btn-kot">
                                     <i class="fas fa-print"></i> KOT
                                 </a>
                                 <form method="post" action="{% url 'orders:update_order_status' order.id %}" style="margin:0;">
@@ -607,7 +607,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
                                       data-start-time="{{ order.preparing_at|date:'c'|default:order.created_at|date:'c' }}">…</span>
                             </span>
                             <div class="kds-actions">
-                                <a href="{% url 'orders:reprint_kot' order.id %}" target="_blank" class="kds-btn kds-btn-kot">
+                                <a data-print-post href="{% url 'orders:reprint_kot' order.id %}" target="_blank" class="kds-btn kds-btn-kot">
                                     <i class="fas fa-print"></i> KOT
                                 </a>
                                 <form method="post" action="{% url 'orders:update_order_status' order.id %}" style="margin:0;">
@@ -669,7 +669,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
                                       data-start-time="{{ order.ready_at|date:'c'|default:order.created_at|date:'c' }}">…</span>
                             </span>
                             <div class="kds-actions">
-                                <a href="{% url 'orders:reprint_kot' order.id %}" target="_blank" class="kds-btn kds-btn-kot">
+                                <a data-print-post href="{% url 'orders:reprint_kot' order.id %}" target="_blank" class="kds-btn kds-btn-kot">
                                     <i class="fas fa-print"></i> KOT
                                 </a>
                                 <form method="post" action="{% url 'orders:update_order_status' order.id %}" style="margin:0;">

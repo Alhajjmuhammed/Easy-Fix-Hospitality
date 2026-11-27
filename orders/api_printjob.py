@@ -118,6 +118,17 @@ class PrintJobViewSet(viewsets.ReadOnlyModelViewSet):
         from django.utils import timezone
         from datetime import timedelta
 
+        # Remember that this restaurant's Print Client is running (the web uses it to decide
+        # between printing straight to the printer and the browser print window)
+        try:
+            from accounts.models import get_owner_filter
+            from .printing import mark_print_client_seen
+            _owner = get_owner_filter(request.user)
+            if _owner is not None:
+                mark_print_client_seen(_owner.pk)
+        except Exception:
+            logger.warning('Print Client poll not recorded', exc_info=True)
+
         # Reset stale 'printing' jobs that got stuck (client crashed mid-job). Measured from when
         # printing started, so a job queued long ago and just picked up is not handed out twice.
         from django.db.models import Q

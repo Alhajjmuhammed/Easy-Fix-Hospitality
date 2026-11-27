@@ -214,32 +214,105 @@ def _checkout_preview(request, cart_total, order_type):
     }
 
 
-def _send_receipt_copy_to_printer(request, payment):
-    """
-    The web receipt "Reprint" prints the copy where the original printed: the receipt
-    printer (the original receipt goes there automatically after payment), marked
-    "REPRINT - COPY". The receipt page still opens, as before.
-    """
+def _print_owner(order):
+    from .printing import get_restaurant_print_settings
     try:
-        from .printing import auto_print_receipt
-        if auto_print_receipt(payment, copy=True).get('receipt_printed'):
-            messages.success(request, "Copy sent to the receipt printer.")
+        return get_restaurant_print_settings(order).get('owner')
     except Exception:
-        logger.exception('Web receipt reprint to the printer failed for payment %s', payment.pk)
+        return None
 
 
-def _send_reprint_to_station_printer(order, station):
+def _send_station_ticket(order, station, mark_reprint):
     """
-    The web "Reprint" button sends the copy straight to the connected station printer
-    (through the Print Client, like normal printing), marked "REPRINT - COPY". No browser
-    print window is opened. Returns True when it was sent.
+    Send a station ticket straight to the station printer through the Print Client.
+    Only when this restaurant's Print Client is running — otherwise the job would print
+    nothing (or in a burst much later) and the page falls back to the browser print window.
+    Returns {'sent', 'marked', 'unsure', 'no_client'}.
     """
+    res = {'sent': False, 'marked': False, 'unsure': False, 'no_client': False}
+    if order.status == 'cancelled':
+        return res
     try:
-        from .printing import reprint_station_ticket
-        return bool(reprint_station_ticket(order, station, mark_reprint=True).get('printed'))
+        from .printing import reprint_station_ticket, print_client_connected, station_printed_before
+        if not print_client_connected(_print_owner(order)):
+            # Printed from the browser instead: mark it exactly as the queued copy would be
+            res.update(_ticket_marks(order, station, mark_reprint), no_client=True)
+            return res
+        r = reprint_station_ticket(order, station, mark_reprint=mark_reprint)
+        res.update(sent=bool(r.get('printed')), marked=bool(r.get('marked')), unsure=bool(r.get('unsure')))
     except Exception:
-        logger.exception('Web reprint to the %s printer failed for order %s', station, order.pk)
-        return False
+        logger.exception('Sending the %s ticket to the printer failed for order %s', station, order.pk)
+    return res
+
+
+_JOB_TYPE = {'kitchen': 'kot', 'bar': 'bot', 'buffet': 'buffet', 'service': 'service'}
+
+
+def _ticket_marks(order, station, mark_reprint):
+    """How a ticket must be marked: a copy of a ticket that really printed says "do not
+    prepare again"; an explicit reprint of one that never printed says "check first"."""
+    from .printing import station_printed_before
+    printed = station_printed_before(order, _JOB_TYPE[station])
+    if printed and mark_reprint is not False:
+        return {'marked': True, 'unsure': False}
+    if mark_reprint:
+        return {'marked': True, 'unsure': True}
+    return {'marked': False, 'unsure': False}
+
+
+def _station_print_page(request, order, station, reprint):
+    """
+    The KOT/BOT/buffet/service Print and Reprint buttons POST here (so a refresh, a restored
+    tab or another website can never print again); the job is sent, then the ticket page is
+    shown with the result (post/redirect/get). A plain GET only shows the page: the browser
+    print window opens by itself for a first print (the fallback used when automatic printing
+    failed), never for a reprint.
+    Returns a redirect for POST, else the extra template context.
+    """
+    key = f'print_res_{station}_{order.pk}'
+    if request.method == 'POST':
+        request.session[key] = _send_station_ticket(order, station, mark_reprint=True if reprint else None)
+        return redirect(request.path)
+    res = request.session.pop(key, None)
+    if res is None:
+        marks = _ticket_marks(order, station, True if reprint else None)
+        return {'is_reprint': marks['marked'], 'reprint_unsure': marks['unsure'],
+                'sent_to_printer': False, 'send_attempted': False,
+                'auto_browser_print': not reprint}
+    return {
+        'is_reprint': reprint or res['marked'],
+        'reprint_unsure': res['unsure'],
+        'sent_to_printer': res['sent'],
+        'send_attempted': True,
+        'print_client_missing': res['no_client'],
+        # No Print Client running: this computer's print window is the only way to print
+        'auto_browser_print': not res['sent'],
+    }
+
+
+def _receipt_print_page(request, payment):
+    """
+    Receipt Reprint button (POST): the copy goes straight to the receipt printer, marked
+    "REPRINT - COPY" — when the Print Client is running. Then the receipt page is shown with
+    the result. Returns a redirect for POST, else the extra template context.
+    """
+    key = f'print_res_receipt_{payment.pk}'
+    if request.method == 'POST':
+        res = {'sent': False, 'no_client': False}
+        try:
+            from .printing import auto_print_receipt, print_client_connected
+            if not print_client_connected(_print_owner(payment.order)):
+                res['no_client'] = True
+            else:
+                res['sent'] = bool(auto_print_receipt(payment, copy=True).get('receipt_printed'))
+        except Exception:
+            logger.exception('Web receipt reprint to the printer failed for payment %s', payment.pk)
+        request.session[key] = res
+        return redirect(request.path)
+    res = request.session.pop(key, None)
+    if res is None:
+        return {'sent_to_printer': False, 'send_attempted': False}
+    return {'sent_to_printer': res['sent'], 'send_attempted': True, 'print_client_missing': res['no_client']}
 
 
 def _resolve_order_owner(order, request):
@@ -946,6 +1019,7 @@ def place_order(request):
                 request.session.modified = True
 
                 # ✨ SERVER-SIDE AUTO-PRINT (NO BROWSER DIALOG!)
+                print_result = {}
                 try:
                     logger.info(f"Starting auto_print_order for Order #{order.order_number}")
                     logger.debug(f"Order ID: {order.id}, Table: {order.table_info.tbl_no if order.table_info else 'N/A'}")
@@ -980,10 +1054,34 @@ def place_order(request):
 
                 # Store order ID and browser print flags (fallback if server print fails)
                 request.session['new_order_id'] = order.id
-                request.session['print_kot'] = has_kitchen_items and current_restaurant.auto_print_kot
-                request.session['print_bot'] = has_bar_items and current_restaurant.auto_print_bot
-                request.session['print_buffet'] = has_buffet_items and current_restaurant.auto_print_buffet
-                request.session['print_service'] = has_service_items and current_restaurant.auto_print_service
+                # Browser print window ONLY as a fallback when the silent print cannot come out:
+                # the server print failed, or this restaurant's Print Client is not running.
+                # Otherwise the ticket printed twice and a printer-choice window popped up.
+                try:
+                    from orders.printing import print_client_connected
+                    _client_ok = print_client_connected(_print_owner(order))
+                except Exception:
+                    _client_ok = True
+                _fallback = lambda key: (not _client_ok) or not print_result.get(key)
+                request.session['print_kot'] = (has_kitchen_items and current_restaurant.auto_print_kot
+                                                and _fallback('kot_printed'))
+                request.session['print_bot'] = (has_bar_items and current_restaurant.auto_print_bot
+                                                and _fallback('bot_printed'))
+                request.session['print_buffet'] = (has_buffet_items and current_restaurant.auto_print_buffet
+                                                   and _fallback('buffet_printed'))
+                request.session['print_service'] = (has_service_items and current_restaurant.auto_print_service
+                                                    and _fallback('service_printed'))
+                if not _client_ok:
+                    # The confirmation page prints these from the browser now; their queued
+                    # originals would print again when the Print Client comes back.
+                    _browser = [t for t, flag in (('kot', 'print_kot'), ('bot', 'print_bot'))
+                                if request.session.get(flag)]
+                    if _browser:
+                        try:
+                            from orders.printing import mark_queued_tickets_check_first
+                            mark_queued_tickets_check_first(order, _browser)
+                        except Exception:
+                            logger.exception('Could not mark queued tickets of order %s', order.pk)
 
                 messages.success(request, f'Order {order.order_number} placed successfully!')
                 return redirect('orders:order_confirmation', order_id=order.id)
@@ -2965,10 +3063,10 @@ def customer_care_reprint_receipt(request, payment_id):
     if payment.is_voided:
         messages.error(request, "This payment was voided. Its receipt cannot be reprinted.")
         return redirect('orders:customer_care_dashboard')
-    _send_receipt_copy_to_printer(request, payment)
+    _rp = _receipt_print_page(request, payment)   # Reprint button: copy to the receipt printer
+    if not isinstance(_rp, dict):
+        return _rp
     
-    # Add a message indicating this is a reprint
-    messages.info(request, f"Reprinting receipt #{payment.id:06d}")
     
     # Fetch order with prefetch to avoid repeated order_items queries when calling get_total()
     order = Order.objects.prefetch_related('order_items__product').get(pk=payment.order_id)
@@ -2988,6 +3086,7 @@ def customer_care_reprint_receipt(request, payment_id):
         'remaining_balance': remaining_balance,
         'is_customer_care_interface': True,
     }
+    context.update(_rp)
     
     return render(request, 'orders/customer_care_receipt.html', context)
 
@@ -3214,6 +3313,14 @@ def print_kot(request, order_id):
         'now': timezone.now(),
         'restaurant_name': restaurant_name,
     }
+    if order.status == 'cancelled':
+        messages.error(request, f'Order #{order.order_number} was cancelled: its ticket cannot be printed.')
+        return redirect('orders:kitchen_dashboard')
+    # Print button: straight to the station printer (no browser print window)
+    _pp = _station_print_page(request, order, 'kitchen', reprint=False)
+    if not isinstance(_pp, dict):
+        return _pp
+    context.update(_pp)
     
     return render(request, 'orders/kot.html', context)
 
@@ -3271,16 +3378,17 @@ def reprint_kot(request, order_id):
         messages.error(request, f'Order #{order.order_number} was cancelled: its ticket cannot be reprinted.')
         return redirect('orders:kitchen_dashboard')
 
-    # Add reprint message
-    messages.info(request, f'Reprinting KOT for Order #{order.order_number}')
     
     context = {
         'order': order,
         'now': timezone.now(),
-        'is_reprint': True,
-        'sent_to_printer': _send_reprint_to_station_printer(order, 'kitchen'),
         'restaurant_name': restaurant_name,
     }
+    # Reprint button: the copy goes straight to the station printer (no browser print window)
+    _pp = _station_print_page(request, order, 'kitchen', reprint=True)
+    if not isinstance(_pp, dict):
+        return _pp
+    context.update(_pp)
     
     return render(request, 'orders/kot.html', context)
 
@@ -3354,6 +3462,14 @@ def print_bot(request, order_id):
         'now': timezone.now(),
         'restaurant_name': restaurant_name,
     }
+    if order.status == 'cancelled':
+        messages.error(request, f'Order #{order.order_number} was cancelled: its ticket cannot be printed.')
+        return redirect('orders:bar_dashboard')
+    # Print button: straight to the station printer (no browser print window)
+    _pp = _station_print_page(request, order, 'bar', reprint=False)
+    if not isinstance(_pp, dict):
+        return _pp
+    context.update(_pp)
     
     return render(request, 'orders/bot.html', context)
 
@@ -3410,16 +3526,17 @@ def reprint_bot(request, order_id):
         messages.error(request, f'Order #{order.order_number} was cancelled: its ticket cannot be reprinted.')
         return redirect('orders:bar_dashboard')
 
-    # Add reprint message
-    messages.info(request, f'Reprinting BOT for Order #{order.order_number}')
     
     context = {
         'order': order,
         'now': timezone.now(),
-        'is_reprint': True,
-        'sent_to_printer': _send_reprint_to_station_printer(order, 'bar'),
         'restaurant_name': restaurant_name,
     }
+    # Reprint button: the copy goes straight to the station printer (no browser print window)
+    _pp = _station_print_page(request, order, 'bar', reprint=True)
+    if not isinstance(_pp, dict):
+        return _pp
+    context.update(_pp)
     
     return render(request, 'orders/bot.html', context)
 
@@ -3493,6 +3610,14 @@ def print_buffet(request, order_id):
         'now': timezone.now(),
         'restaurant_name': restaurant_name,
     }
+    if order.status == 'cancelled':
+        messages.error(request, f'Order #{order.order_number} was cancelled: its ticket cannot be printed.')
+        return redirect('orders:buffet_dashboard')
+    # Print button: straight to the station printer (no browser print window)
+    _pp = _station_print_page(request, order, 'buffet', reprint=False)
+    if not isinstance(_pp, dict):
+        return _pp
+    context.update(_pp)
     
     return render(request, 'orders/buffet.html', context)
 
@@ -3549,16 +3674,17 @@ def reprint_buffet(request, order_id):
         messages.error(request, f'Order #{order.order_number} was cancelled: its ticket cannot be reprinted.')
         return redirect('orders:buffet_dashboard')
 
-    # Add reprint message
-    messages.info(request, f'Reprinting BUFFET for Order #{order.order_number}')
     
     context = {
         'order': order,
         'now': timezone.now(),
-        'is_reprint': True,
-        'sent_to_printer': _send_reprint_to_station_printer(order, 'buffet'),
         'restaurant_name': restaurant_name,
     }
+    # Reprint button: the copy goes straight to the station printer (no browser print window)
+    _pp = _station_print_page(request, order, 'buffet', reprint=True)
+    if not isinstance(_pp, dict):
+        return _pp
+    context.update(_pp)
     
     return render(request, 'orders/buffet.html', context)
 
@@ -3632,6 +3758,14 @@ def print_service(request, order_id):
         'now': timezone.now(),
         'restaurant_name': restaurant_name,
     }
+    if order.status == 'cancelled':
+        messages.error(request, f'Order #{order.order_number} was cancelled: its ticket cannot be printed.')
+        return redirect('orders:service_dashboard')
+    # Print button: straight to the station printer (no browser print window)
+    _pp = _station_print_page(request, order, 'service', reprint=False)
+    if not isinstance(_pp, dict):
+        return _pp
+    context.update(_pp)
     
     return render(request, 'orders/service.html', context)
 
@@ -3688,16 +3822,17 @@ def reprint_service(request, order_id):
         messages.error(request, f'Order #{order.order_number} was cancelled: its ticket cannot be reprinted.')
         return redirect('orders:service_dashboard')
 
-    # Add reprint message
-    messages.info(request, f'Reprinting SERVICE for Order #{order.order_number}')
     
     context = {
         'order': order,
         'now': timezone.now(),
-        'is_reprint': True,
-        'sent_to_printer': _send_reprint_to_station_printer(order, 'service'),
         'restaurant_name': restaurant_name,
     }
+    # Reprint button: the copy goes straight to the station printer (no browser print window)
+    _pp = _station_print_page(request, order, 'service', reprint=True)
+    if not isinstance(_pp, dict):
+        return _pp
+    context.update(_pp)
     
     return render(request, 'orders/service.html', context)
 

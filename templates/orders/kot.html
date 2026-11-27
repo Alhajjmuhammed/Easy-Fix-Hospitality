@@ -236,9 +236,9 @@
 
     <!-- KOT Container -->
     <div class="kot-container">
-            {% if is_reprint %}<div style="border:2px dashed #000;text-align:center;font-weight:bold;padding:4px;margin:0 0 6px;">*** {% translate "REPRINT - COPY" %} ***<br>{% translate "Already sent - do not prepare again" %}</div>{% endif %}
-            {% if sent_to_printer %}<div class="no-print" style="background:#d1e7dd;color:#0f5132;text-align:center;font-weight:bold;padding:8px;margin:0 0 6px;border-radius:4px;">&#10003; {% translate "Copy sent to the station printer. Nothing else to do." %}</div>{% endif %}
-            {% if is_reprint and not sent_to_printer %}<div class="no-print" style="background:#f8d7da;color:#842029;text-align:center;font-weight:bold;padding:8px;margin:0 0 6px;border-radius:4px;">{% translate "Could not send the copy to the printer. Check the Print Client, or press Print to print from this computer." %}</div>{% endif %}
+            {% if is_reprint %}<div style="border:2px dashed #000;text-align:center;font-weight:bold;padding:4px;margin:0 0 6px;">*** {% translate "REPRINT - COPY" %} ***<br>{% if reprint_unsure %}{% translate "Original may not have printed - check before preparing" %}{% else %}{% translate "Already sent - do not prepare again" %}{% endif %}</div>{% endif %}
+            {% if sent_to_printer %}<div class="no-print" style="background:#d1e7dd;color:#0f5132;text-align:center;font-weight:bold;padding:8px;margin:0 0 6px;border-radius:4px;">&#10003; {% if is_reprint %}{% translate "Copy sent to the station printer. Nothing else to do." %}{% else %}{% translate "Sent to the station printer. Nothing else to do." %}{% endif %}</div>{% endif %}
+            {% if send_attempted and not sent_to_printer %}<div class="no-print" style="background:#f8d7da;color:#842029;text-align:center;font-weight:bold;padding:8px;margin:0 0 6px;border-radius:4px;">{% if print_client_missing %}{% translate "The Print Client is not running, so this computer's print window opened. Start the Print Client to print straight to the printer." %}{% else %}{% translate "Could not send to the printer. Press Print to print from this computer." %}{% endif %}</div>{% endif %}
         <!-- Header -->
         <div class="kot-header">
             <div class="kot-title">*** {% translate "KITCHEN ORDER TICKET" %} ***</div>
@@ -334,7 +334,7 @@
         window.onload = function() {
             // Small delay to ensure page is fully rendered
             setTimeout(function() {
-                {% if not is_reprint %}window.print();{% endif %}
+                {% if auto_browser_print %}window.print();{% endif %}
             }, 500);
         };
         

@@ -384,6 +384,24 @@ async function _printBtClassicNow({ order, payment, restaurantName, currencySymb
 
 // ─── Network printing ─────────────────────────────────────────────────────────
 
+/**
+ * Print through the restaurant's Print Client (server queue).
+ *  - receipt copy (Receipts screens): /payments/<id>/reprint/ — marked "REPRINT - COPY"
+ *  - receipt right after a payment: the server already printed it when the payment was
+ *    saved, so nothing more is sent (asking again opened the phone's print window)
+ *  - bill (no payment yet): /orders/<id>/print-bill/
+ */
+async function printViaServer({ orderId, payment, copy }) {
+  if (payment && payment.id) {
+    if (!copy) return;  // already printed by the server at payment time
+    const { data } = await client.post(`/payments/${payment.id}/reprint/`);
+    if (data && data.success === false) throw new Error(data.message || 'Print failed');
+    return;
+  }
+  if (!orderId) throw new Error('Nothing to print');
+  await printNetwork(orderId);
+}
+
 async function printNetwork(orderId) {
   const { data } = await client.post(`/orders/${orderId}/print-bill/`);
   if (data && data.success === false) throw new Error(data.message || 'Print failed');
@@ -430,9 +448,9 @@ export async function printReceipt({
 
   // Network mode — try server, fall back to system dialog
   if (mode === 'network') {
-    if (orderId) {
+    if (orderId || payment?.id) {
       try {
-        await printNetwork(orderId);
+        await printViaServer({ orderId, payment, copy });
         return true;
       } catch (netErr) {
         if (__DEV__) console.warn('[Printer] Network failed → system dialog:', netErr?.message);
@@ -455,9 +473,9 @@ export async function printReceipt({
     }
 
     // Auto: also try network before giving up
-    if (mode === 'auto' && orderId) {
+    if (mode === 'auto' && (orderId || payment?.id)) {
       try {
-        await printNetwork(orderId);
+        await printViaServer({ orderId, payment, copy });
         return true;
       } catch (_) {}
     }

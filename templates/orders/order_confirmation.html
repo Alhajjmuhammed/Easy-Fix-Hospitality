@@ -48,12 +48,12 @@
                         <i class="bi bi-list-ul"></i> {% translate "View My Orders" %}
                     </a>
                     {% if has_kitchen_items %}
-                        <a href="{% url 'orders:print_kot' order.id %}" class="btn btn-success" target="_blank">
+                        <a data-print-post href="{% url 'orders:print_kot' order.id %}" class="btn btn-success" target="_blank">
                             <i class="bi bi-printer"></i> {% translate "Print Kitchen Order Ticket (KOT)" %}
                         </a>
                     {% endif %}
                     {% if has_bar_items %}
-                        <a href="{% url 'orders:print_bot' order.id %}" class="btn btn-info text-white" target="_blank">
+                        <a data-print-post href="{% url 'orders:print_bot' order.id %}" class="btn btn-info text-white" target="_blank">
                             <i class="bi bi-printer"></i> {% translate "Print Bar Order Ticket (BOT)" %}
                         </a>
                     {% endif %}

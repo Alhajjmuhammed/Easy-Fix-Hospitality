@@ -1290,6 +1290,62 @@ def auto_print_order(order):
     return result
 
 
+PRINT_CLIENT_SEEN_KEY = 'print_client_seen_%s'
+PRINT_CLIENT_ONLINE_SECONDS = 120   # the Print Client asks for jobs every 5 seconds
+
+
+def mark_print_client_seen(owner_id):
+    """Called on every Print Client poll: remembers that this restaurant's client is running."""
+    from django.core.cache import cache
+    try:
+        cache.set(PRINT_CLIENT_SEEN_KEY % owner_id, timezone.now().timestamp(), 24 * 3600)
+    except Exception:
+        logger.warning('Could not record Print Client poll for owner %s', owner_id)
+
+
+def print_client_connected(owner):
+    """
+    Is this restaurant's Print Client running right now (it polled in the last 2 minutes)?
+    Without it a queued job prints nothing, so the web falls back to the browser print window.
+    If the cache cannot be read, assume connected (the job is queued, as before).
+    """
+    if owner is None:
+        return False
+    from django.core.cache import cache
+    try:
+        seen = cache.get(PRINT_CLIENT_SEEN_KEY % owner.pk)
+        if seen is None:
+            # Production Redis swallows errors (a dead cache reads as "nothing stored"): make
+            # sure the cache really works before concluding "no Print Client".
+            cache.set('print_client_probe', 1, 60)
+            if cache.get('print_client_probe') is None:
+                return True
+    except Exception:
+        return True
+    return bool(seen) and (timezone.now().timestamp() - float(seen)) <= PRINT_CLIENT_ONLINE_SECONDS
+
+
+def station_printed_before(order, job_type):
+    """Did this station's ticket for the order really come out (Print Client confirmed it)?"""
+    from .models_printjob import PrintJob
+    return PrintJob.objects.filter(order=order, job_type=job_type, status='completed').exists()
+
+
+def mark_queued_tickets_check_first(order, job_types=('kot', 'bot')):
+    """
+    Order placed on the web while the Print Client was off: its tickets were printed from the
+    browser, but the queued originals would print again when the Print Client comes back.
+    Mark them "may already be printed - check first" (not deleted: if the browser copy did
+    not come out, the queued one is the only ticket the kitchen gets).
+    """
+    from .models_printjob import PrintJob
+    # Only the tickets that really got a browser copy (the confirmation page opens KOT/BOT)
+    for job in PrintJob.objects.filter(order=order, status='pending', job_type__in=list(job_types)):
+        if 'REPRINT - COPY' not in job.content:
+            job.content = _with_reprint_banner(job.content, 'MAY BE PRINTED ALREADY - CHECK FIRST')
+            job.save(update_fields=['content'])
+
+
 def _with_reprint_banner(content, note, width=48):
     """Mark a reprinted ticket/receipt at the top and bottom so nobody mistakes it for a
     new order (the kitchen would cook it twice) or for a second original receipt."""
@@ -1336,7 +1392,7 @@ def reprint_station_ticket(order, station, mark_reprint=None):
         'service': 'service',
     }
 
-    result = {'printed': False, 'errors': []}
+    result = {'printed': False, 'errors': [], 'marked': False, 'unsure': False}
 
     if station not in GENERATORS:
         result['errors'].append(f'Unknown station: {station}')
@@ -1357,13 +1413,20 @@ def reprint_station_ticket(order, station, mark_reprint=None):
 
         if use_queue:
             content = GENERATORS[station](order)
-            # Sent to this station before? Then it is a reprint: say so on the paper, or the
-            # kitchen/bar would prepare the order a second time.
+            # Did this station's ticket really come out of the printer before? (completed =
+            # the Print Client confirmed it.) Then this is a copy: "do not prepare again".
+            # A Reprint whose original was never confirmed (Print Client off, out of paper...)
+            # must NOT say that, or the order would never be cooked.
             from .models_printjob import PrintJob
-            # mark_reprint=True: the web "Reprint" buttons (always a copy)
-            if mark_reprint or (mark_reprint is None and
-                                PrintJob.objects.filter(order=order, job_type=JOB_TYPES[station]).exists()):
-                content = _with_reprint_banner(content, 'ALREADY SENT - DO NOT PREPARE AGAIN')
+            printed_before = PrintJob.objects.filter(
+                order=order, job_type=JOB_TYPES[station], status='completed').exists()
+            if printed_before and mark_reprint is not False:
+                content = _with_reprint_banner(content, 'ALREADY PRINTED - DO NOT PREPARE AGAIN')
+                result['marked'] = True
+            elif mark_reprint:
+                content = _with_reprint_banner(content, 'ORIGINAL MAY NOT HAVE PRINTED - CHECK')
+                result['marked'] = True
+                result['unsure'] = True
             printer_name = print_settings.get(PRINTER_NAME_KEYS[station])
             owner = print_settings['owner']
             job = create_print_job(owner, JOB_TYPES[station], content, order=order, printer_name=printer_name)

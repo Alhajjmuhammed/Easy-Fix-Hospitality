@@ -110,7 +110,7 @@
                                                        class="btn btn-primary" target="_blank">
                                                         <i class="fas fa-receipt"></i> {% translate "View" %}
                                                     </a>
-                                                    <a href="{% url 'orders:customer_care_reprint_receipt' payment.id %}" 
+                                                    <a data-print-post href="{% url 'orders:customer_care_reprint_receipt' payment.id %}" 
                                                        class="btn btn-info" target="_blank">
                                                         <i class="fas fa-print"></i> {% translate "Print" %}
                                                     </a>

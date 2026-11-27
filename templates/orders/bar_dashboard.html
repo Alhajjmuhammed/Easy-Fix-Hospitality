@@ -454,7 +454,7 @@
                                     <td>
                                         <div class="btn-group btn-group-sm d-flex flex-wrap" role="group">
                                             <!-- BOT Print Button -->
-                                            <a href="{% url 'orders:print_bot' order.id %}" target="_blank" class="btn btn-info btn-sm me-1">
+                                            <a data-print-post href="{% url 'orders:print_bot' order.id %}" target="_blank" class="btn btn-info btn-sm me-1">
                                                 <i class="fas fa-print"></i> {% translate "Print" %} BOT
                                             </a>
                                             <form method="post" action="{% url 'orders:update_order_status' order.id %}" class="d-inline">
@@ -518,7 +518,7 @@
                                     <td>
                                         <div class="btn-group btn-group-sm d-flex flex-wrap" role="group">
                                             <!-- BOT Print Button -->
-                                            <a href="{% url 'orders:print_bot' order.id %}" target="_blank" class="btn btn-info btn-sm me-1">
+                                            <a data-print-post href="{% url 'orders:print_bot' order.id %}" target="_blank" class="btn btn-info btn-sm me-1">
                                                 <i class="fas fa-print"></i> {% translate "Print" %} BOT
                                             </a>
                                             <form method="post" action="{% url 'orders:update_order_status' order.id %}" class="d-inline">
@@ -582,7 +582,7 @@
                                     <td>
                                         <div class="btn-group btn-group-sm d-flex flex-wrap" role="group">
                                             <!-- BOT Reprint Button -->
-                                            <a href="{% url 'orders:reprint_bot' order.id %}" target="_blank" class="btn btn-info btn-sm me-1">
+                                            <a data-print-post href="{% url 'orders:reprint_bot' order.id %}" target="_blank" class="btn btn-info btn-sm me-1">
                                                 <i class="fas fa-print"></i> {% translate "Reprint" %} BOT
                                             </a>
                                             <form method="post" action="{% url 'orders:update_order_status' order.id %}" class="d-inline">
@@ -646,7 +646,7 @@
                                     <td>
                                         <div class="btn-group btn-group-sm d-flex flex-wrap" role="group">
                                             <!-- BOT Reprint Button -->
-                                            <a href="{% url 'orders:reprint_bot' order.id %}" target="_blank" class="btn btn-info btn-sm me-1">
+                                            <a data-print-post href="{% url 'orders:reprint_bot' order.id %}" target="_blank" class="btn btn-info btn-sm me-1">
                                                 <i class="fas fa-print"></i> {% translate "Reprint" %} BOT
                                             </a>
                                             <form method="post" action="{% url 'orders:update_order_status' order.id %}" class="d-inline">

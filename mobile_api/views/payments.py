@@ -386,7 +386,9 @@ def reprint_receipt(request, payment_id):
         return Response({'error': 'This payment was voided. Its receipt cannot be reprinted.'}, status=400)
 
     try:
-        from orders.printing import auto_print_receipt
+        from orders.printing import auto_print_receipt, print_client_connected, get_restaurant_print_settings
+        if not print_client_connected(get_restaurant_print_settings(payment.order).get('owner')):
+            return Response({'success': False, 'message': 'The Print Client is not running on the restaurant computer, so nothing would print. Start it, or print from this phone.'})
         result = auto_print_receipt(payment, copy=True)
         if result.get('receipt_printed'):
             return Response({'success': True, 'message': f'Receipt reprinted for payment #{payment_id}'})
