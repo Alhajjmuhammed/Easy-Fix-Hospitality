@@ -27,6 +27,7 @@ import { printOrderTicket, prefersPhonePrinter } from '../../utils/printer';
 import RestaurantHeader from '../../components/RestaurantHeader';
 import { STATUS_COLORS } from '../../constants/statusColors';
 import { useT } from '../../i18n';
+import { useScreenPolling, useRefreshAfterSync } from '../../hooks/useScreenPolling';
 
 const STATION_ICONS = {
   kitchen: 'chef-hat',
@@ -231,10 +232,14 @@ export default function StationDashboardScreen() {
 
   // ── Network monitoring ──────────────────────────────────────────────────────
   useEffect(() => {
+    let wasOffline = null;
     const unsub = NetInfo.addEventListener((state) => {
       const offline = !isOnlineState(state);
       if (mountedRef.current) setIsOffline(offline);
-      if (!offline) fetchOrders(true); // re-fetch on reconnect
+      // re-fetch on reconnect only (the first event right after opening is not a reconnect:
+      // the screen has just loaded, and it fetched a second time)
+      if (!offline && wasOffline === true) fetchOrdersRef.current(true);
+      wasOffline = offline;
     });
     return unsub;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -272,12 +277,10 @@ export default function StationDashboardScreen() {
     }
   }, [stationName]);
 
-  // Initial load + auto-refresh every 20 s
-  useEffect(() => {
-    fetchOrders();
-    const interval = setInterval(() => fetchOrders(true), 20000);
-    return () => clearInterval(interval);
-  }, [fetchOrders]);
+  const fetchOrdersRef = useRef(fetchOrders);
+  fetchOrdersRef.current = fetchOrders;
+  // Initial load + auto-refresh every 20 s while this screen is on top
+  useScreenPolling(fetchOrders, 20_000);
 
   // ── Pull-to-refresh ─────────────────────────────────────────────────────────
   const onRefresh = useCallback(async () => {

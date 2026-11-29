@@ -22,6 +22,7 @@ import { useAuthStore } from '../../store/useAuthStore';
 import { printReceipt, isPrinterUnreachable } from '../../utils/printer';
 import { STATUS_COLORS } from '../../constants/statusColors';
 import { useT } from '../../i18n';
+import { useScreenPolling, useRefreshAfterSync } from '../../hooks/useScreenPolling';
 import LoyaltyPayBox from '../../components/LoyaltyPayBox';
 import MobileMoneyBox from '../../components/MobileMoneyBox';
 
@@ -153,25 +154,10 @@ export default function CashierMyOrdersScreen({ navigation }) {
     }
   }, [buildParams]);
 
-  useEffect(() => {
-    fetchOrders();
-    const interval = setInterval(() => fetchOrders(true), 20_000);
-    return () => clearInterval(interval);
-  }, [fetchOrders]);
-
-  // Keep a stable ref so the sync effect can call the latest fetchOrders
-  // without listing it as a dep (which would cause a double-fetch on period change).
-  const fetchOrdersRef = useRef(fetchOrders);
-  useEffect(() => { fetchOrdersRef.current = fetchOrders; }, [fetchOrders]);
-
-  // Debounce sync-triggered refreshes so a sync event that fires while the
-  // interval is already fetching does not start a second concurrent request.
-  const syncRefreshTimer = useRef(null);
-  useEffect(() => {
-    clearTimeout(syncRefreshTimer.current);
-    syncRefreshTimer.current = setTimeout(() => fetchOrdersRef.current(true), 300);
-    return () => clearTimeout(syncRefreshTimer.current);
-  }, [pendingCount, lastSyncTime]);
+  // Load now (and on a period change), refresh every 20 s while this screen is on top
+  useScreenPolling(fetchOrders, 20_000);
+  // Re-fetch when a sync completes or a new offline order is placed (not again on open)
+  useRefreshAfterSync(fetchOrders, pendingCount, lastSyncTime);
 
   // ── Status advance ─────────────────────────────────────────────────────────
   const handleStatusAdvance = async (order) => {

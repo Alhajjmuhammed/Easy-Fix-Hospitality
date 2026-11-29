@@ -21,6 +21,7 @@ import { printReceipt, isPrinterUnreachable } from '../../utils/printer';
 import { STATUS_COLORS } from '../../constants/statusColors';
 import { IN_PROGRESS_STATUSES, FINISHED_STATUSES, isActiveOrder, isLocalToday, mergeOrders } from '../../utils/orderFilters';
 import { useT } from '../../i18n';
+import { useScreenPolling, useRefreshAfterSync } from '../../hooks/useScreenPolling';
 import LoyaltyPayBox from '../../components/LoyaltyPayBox';
 import MobileMoneyBox from '../../components/MobileMoneyBox';
 import SyncWarningsBanner from '../../components/SyncWarningsBanner';
@@ -166,21 +167,10 @@ export default function CashierDashboardScreen({ navigation }) {
     }
   }, [filter, filterCached]);
 
-  useEffect(() => {
-    fetchOrders();
-    const interval = setInterval(() => fetchOrders(true), 20_000);
-    return () => clearInterval(interval);
-  }, [fetchOrders]);
-
-  // Re-fetch when sync completes or a new offline order is placed.
-  // Debounced so a filter change (which gives fetchOrders a new identity) does
-  // not fire this effect simultaneously with the one above, causing a double fetch.
-  const _syncRefreshTimer = useRef(null);
-  useEffect(() => {
-    clearTimeout(_syncRefreshTimer.current);
-    _syncRefreshTimer.current = setTimeout(() => fetchOrders(true), 300);
-    return () => clearTimeout(_syncRefreshTimer.current);
-  }, [pendingCount, lastSyncTime, fetchOrders]);
+  // Load now (and on a filter change), refresh every 20 s while this screen is on top
+  useScreenPolling(fetchOrders, 20_000);
+  // Re-fetch when a sync completes or a new offline order is placed (not again on open)
+  useRefreshAfterSync(fetchOrders, pendingCount, lastSyncTime);
 
   // ── Status advance ─────────────────────────────────────────────────────────
   const handleStatusAdvance = async (order) => {

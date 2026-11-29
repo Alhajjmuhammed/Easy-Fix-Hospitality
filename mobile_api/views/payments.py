@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
+from ..prefetch import pending_bill_requests
 from ..permissions import IsSubscriptionActive
 from rest_framework.response import Response
 from rest_framework import status
@@ -341,7 +342,7 @@ def payment_receipt(request, payment_id):
     ).prefetch_related(
         Prefetch('payments', queryset=Payment.objects.select_related('processed_by')),
         'order_items__product',
-        'table_info__bill_requests',
+        pending_bill_requests(),
     ).get(pk=payment.order_id)
     order_total = _Dec(str(order.get_total()))
     total_paid = sum((p.amount for p in order.payments.all() if not p.is_voided), _Dec('0'))

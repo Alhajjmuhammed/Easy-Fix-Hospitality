@@ -85,21 +85,25 @@ export const useAuthStore = create((set, get) => ({
       });
       // Populate in-memory auth cache so API calls skip SecureStore reads
       setClientAuth(token, restaurantId);
-      // Then silently refresh user profile from server (picks up logo, name changes, etc.)
-      try {
-        const res = await apiMe();
-        const freshUser = res.data;
-        // Guard: logout() may have fired while apiMe() was in flight, clearing the token.
-        // Only restore user if the session is still active.
-        if (get().token) {
-          await SecureStore.setItemAsync('auth_user', JSON.stringify(freshUser));
-          await SecureStore.setItemAsync('last_online_at', String(Date.now()));
-          set({ user: freshUser });
-          require('./useLanguageStore').useLanguageStore.getState().syncToServer();
-        }
-      } catch (_) {
-        // Offline or token expired — keep cached data, logout will handle expiry
-      }
+      // Then silently refresh user profile from server (picks up logo, name changes, etc.).
+      // In the background: the app starts at once with the saved profile (as it already does
+      // offline) instead of keeping the start-up spinner until the server answers — on a weak
+      // connection that waited up to the 15 s request timeout.
+      apiMe()
+        .then(async (res) => {
+          const freshUser = res.data;
+          // Guard: logout() (or another person's login) may have happened while apiMe() was
+          // in flight. Only apply it to the same session it was asked for.
+          if (get().token === token) {
+            await SecureStore.setItemAsync('auth_user', JSON.stringify(freshUser));
+            await SecureStore.setItemAsync('last_online_at', String(Date.now()));
+            set({ user: freshUser });
+            require('./useLanguageStore').useLanguageStore.getState().syncToServer();
+          }
+        })
+        .catch(() => {
+          // Offline or token expired — keep cached data, logout will handle expiry
+        });
     }
   },
 

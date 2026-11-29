@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
+from ..prefetch import pending_bill_requests
 from ..permissions import IsSubscriptionActive
 from rest_framework.response import Response
 from rest_framework import status
@@ -198,7 +199,7 @@ def _customer_order_qs(user):
         Order.objects
         .filter(ordered_by=user)
         .select_related('table_info', 'ordered_by', 'confirmed_by', 'entered_by')
-        .prefetch_related('order_items__product', 'payments', 'table_info__bill_requests')
+        .prefetch_related('order_items__product', 'payments', pending_bill_requests())
     )
 
 
@@ -223,7 +224,7 @@ def _list_orders(request):
         ).prefetch_related(
             'order_items__product',
             Prefetch('payments', queryset=Payment.objects.select_related('processed_by')),
-            'table_info__bill_requests',
+            pending_bill_requests(),
         )
         qs = qs.order_by('-created_at')[:100]
         return Response({'orders': OrderSerializer(qs, many=True, context={'request': request}).data})
@@ -244,7 +245,7 @@ def _list_orders(request):
     ).prefetch_related(
         'order_items__product',
         Prefetch('payments', queryset=Payment.objects.select_related('processed_by')),
-        'table_info__bill_requests',
+        pending_bill_requests(),
     )
 
     # Customer-care staff only see orders they placed themselves.
@@ -663,7 +664,7 @@ def order_detail(request, order_id):
         Order.objects.filter(_tq).distinct().select_related(
             'table_info', 'ordered_by', 'confirmed_by', 'entered_by'
         ).prefetch_related(
-            'order_items__product', 'payments', 'table_info__bill_requests'
+            'order_items__product', 'payments', pending_bill_requests()
         ),
         id=order_id,
     )
@@ -699,7 +700,7 @@ def update_order_status(request, order_id):
     )
     order = get_object_or_404(
         Order.objects.filter(_tq).distinct().prefetch_related(
-            'order_items__product', 'payments', 'table_info__bill_requests',
+            'order_items__product', 'payments', pending_bill_requests(),
         ).select_related('confirmed_by', 'entered_by'),
         id=order_id,
     )
@@ -842,7 +843,7 @@ def update_order_status(request, order_id):
     ).prefetch_related(
         Prefetch('payments', queryset=Payment.objects.select_related('processed_by')),
         'order_items__product',
-        'table_info__bill_requests',
+        pending_bill_requests(),
     ).get(pk=order.pk)
     return Response(OrderSerializer(order, context={'request': request}).data)
 
@@ -1186,7 +1187,7 @@ def _add_items_response(request, order, already_applied=False):
     ).prefetch_related(
         Prefetch('payments', queryset=Payment.objects.select_related('processed_by')),
         'order_items__product',
-        'table_info__bill_requests',
+        pending_bill_requests(),
     ).get(pk=order.pk)
     return Response({
         'order': OrderSerializer(order, context={'request': request}).data,
@@ -1217,7 +1218,7 @@ def add_items_to_order(request, order_id):
     if user.is_customer():
         order = get_object_or_404(
             _customer_order_qs(user).prefetch_related(
-                'order_items__product', 'payments', 'table_info__bill_requests',
+                'order_items__product', 'payments', pending_bill_requests(),
             ),
             id=order_id,
         )
@@ -1246,7 +1247,7 @@ def add_items_to_order(request, order_id):
         )
         order = get_object_or_404(
             Order.objects.filter(_tq).distinct().prefetch_related(
-                'order_items__product', 'payments', 'table_info__bill_requests',
+                'order_items__product', 'payments', pending_bill_requests(),
             ),
             id=order_id,
         )
@@ -1395,7 +1396,7 @@ def add_items_to_order(request, order_id):
     ).prefetch_related(
         Prefetch('payments', queryset=Payment.objects.select_related('processed_by')),
         'order_items__product',
-        'table_info__bill_requests',
+        pending_bill_requests(),
     ).get(pk=order.pk)
 
     # X-Local-Print: true → mobile prints locally (only new items via BT/system dialog).

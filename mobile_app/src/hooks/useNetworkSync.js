@@ -19,9 +19,16 @@ export function useNetworkSync() {
   const isAuth = () => !!useAuthStore.getState().token;
 
   // Kick off sync when network becomes available
+  // Only on the first report (app start) and when the phone comes BACK online: NetInfo also
+  // reports every small change while already online (common on weak mobile data), and each
+  // one used to start a full sync that then made every open screen reload.
   useEffect(() => {
+    let wasOnline = null;
     const unsubscribe = NetInfo.addEventListener((state) => {
-      if (isOnlineState(state) && isAuth()) {
+      const online = isOnlineState(state);
+      const start = online && wasOnline !== true;
+      wasOnline = online;
+      if (start && isAuth()) {
         triggerSync();
       }
     });

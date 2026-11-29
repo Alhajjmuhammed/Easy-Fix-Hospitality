@@ -14,6 +14,7 @@ import {
 } from '../../api/delivery';
 import { cacheAssignments, getCachedAssignments } from '../../database/operations';
 import { useT } from '../../i18n';
+import { useScreenPolling } from '../../hooks/useScreenPolling';
 
 const STATUS_COLOR = {
   assigned:  '#1565C0',
@@ -74,11 +75,8 @@ export default function RiderDashboardScreen() {
     }
   }, []);
 
-  useEffect(() => {
-    load();
-    const timer = setInterval(() => load(true), 30_000);
-    return () => clearInterval(timer);
-  }, [load]);
+  // Load now, refresh every 30 s while this screen is on top
+  useScreenPolling(load, 30_000);
 
   const handleToggleAvail = async () => {
     const net = await NetInfo.fetch();

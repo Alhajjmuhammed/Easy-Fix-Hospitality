@@ -60,8 +60,10 @@ export default function MenuScreen({ navigation }) {
       if (net.isConnected) {
         const data = await apiMenu();
         if (!mountedRef.current || seq !== loadSeq.current) return;
-        await saveCategories(data);
+        // Show the menu at once; saving it on the phone for offline use happens after
+        // (writing every product first kept the menu hidden for 1-2 s on slower phones)
         setCategories(data);
+        saveCategories(data).catch(() => {});
       } else {
         const local = await getCategories();
         if (!mountedRef.current) return;

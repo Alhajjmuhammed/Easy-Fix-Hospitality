@@ -106,8 +106,15 @@ function AppContent() {
   // Then save a language chosen while offline to the account (it stays pending until
   // a request to the server really succeeds).
   useEffect(() => {
+    // Only when the phone really comes BACK online. NetInfo also reports every small change
+    // while already online (common on weak mobile data) and fires once right after start-up,
+    // when the profile is already being refreshed: each of those sent another request.
+    let wasOnline = null;
     const unsub = NetInfo.addEventListener((state) => {
-      if (isOnlineState(state)) {
+      const online = isOnlineState(state);
+      const cameBack = online && wasOnline === false;
+      wasOnline = online;
+      if (cameBack) {
         refreshProfile().then((ok) => {
           if (ok) useLanguageStore.getState().syncToServer();
         });

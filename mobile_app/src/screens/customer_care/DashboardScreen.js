@@ -29,6 +29,7 @@ import { useAuthStore } from '../../store/useAuthStore';
 import { printReceipt, isPrinterUnreachable } from '../../utils/printer';
 import { STATUS_COLORS } from '../../constants/statusColors';
 import { useT } from '../../i18n';
+import { useScreenPolling, useRefreshAfterSync } from '../../hooks/useScreenPolling';
 
 function stringToColor(str = '') {
   const PALETTE = ['#2c3e50', '#AD1457', '#6A1B9A', '#00838F', '#2E7D32', '#E65100', '#4527A0', '#37474F'];
@@ -138,7 +139,6 @@ export default function CCDashboardScreen({ navigation }) {
   const { user } = useAuthStore();
 
   const mountedRef = useRef(true);
-  const _syncRefreshTimer = useRef(null);
   useEffect(() => { return () => { mountedRef.current = false; }; }, []);
 
   const [loading, setLoading]           = useState(true);
@@ -227,17 +227,10 @@ export default function CCDashboardScreen({ navigation }) {
     }
   }, []);
 
-  useEffect(() => {
-    fetchAll();
-    const interval = setInterval(() => fetchAll(true), 30_000);
-    return () => clearInterval(interval);
-  }, [fetchAll]);
-
-  useEffect(() => {
-    clearTimeout(_syncRefreshTimer.current);
-    _syncRefreshTimer.current = setTimeout(() => fetchAll(true), 300);
-    return () => clearTimeout(_syncRefreshTimer.current);
-  }, [pendingCount, lastSyncTime, fetchAll]);
+  // Load now, refresh every 30 s while this screen is on top
+  useScreenPolling(fetchAll, 30_000);
+  // Re-fetch when a sync completes or a new offline order is placed (not again on open)
+  useRefreshAfterSync(fetchAll, pendingCount, lastSyncTime);
 
   const handleComplete = async (id) => {
     const net = await NetInfo.fetch();

@@ -10,6 +10,9 @@ from decimal import Decimal
 
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
+from ..prefetch import pending_bill_requests
+from django.db.models import Prefetch as _Prefetch
+from cashier.models import Payment as _Payment
 from ..permissions import IsSubscriptionActive
 from rest_framework.response import Response
 from django.db import transaction
@@ -828,8 +831,11 @@ def sync_pull(request):
         order_table_q,
         status__in=['pending', 'confirmed', 'preparing', 'ready', 'served', 'out_for_delivery', 'delivered'],
         payment_status__in=['unpaid', 'partial'],
-    ).distinct().select_related('table_info', 'ordered_by').prefetch_related(
-        'order_items__product', 'payments', 'table_info__bill_requests',
+    ).distinct().select_related(
+        'table_info', 'ordered_by', 'confirmed_by', 'entered_by',   # read by OrderSerializer (no query per order)
+    ).prefetch_related(
+        'order_items__product', pending_bill_requests(),
+        _Prefetch('payments', queryset=_Payment.objects.select_related('processed_by')),
     )
 
     if user.is_customer() or user.is_customer_care():
