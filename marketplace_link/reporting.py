@@ -84,7 +84,8 @@ def build_report(link: MarketplaceLink, start: date, end: date) -> dict:
     good = [r for r in rows if r.order.status not in lost_statuses]
     sales = sum((r.order.total_amount for r in good), Decimal("0"))
     all_orders = Order.objects.filter(table_info__owner=link.owner, created_at__date__gte=start,
-                                      created_at__date__lte=end).exclude(status__in=lost_statuses)
+                                      created_at__date__lte=end).exclude(status__in=lost_statuses).exclude(
+        payment_status='staff_meal')   # staff meals are not sales
     all_sales = all_orders.aggregate(t=Sum("total_amount"))["t"] or Decimal("0")
 
     daily = OrderedDict()

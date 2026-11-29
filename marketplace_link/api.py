@@ -36,7 +36,11 @@ def _subscription_ok(link) -> bool:
     restaurant = link.restaurant
     payer = restaurant.parent_restaurant.main_owner if restaurant.parent_restaurant_id else restaurant.main_owner
     sub = RestaurantSubscription.objects.filter(restaurant_owner=payer).first()
-    return sub is None or sub.is_active
+    if sub is not None and not sub.is_active:
+        return False
+    # A branch blocked or switched off on its own (main restaurant still fine) takes no
+    # marketplace orders either: its staff could not confirm or hand them over.
+    return restaurant.open_owner() is not None
 
 
 def marketplace_api(methods=("GET",), require_enabled=True):
