@@ -2203,9 +2203,10 @@ def confirm_order(request, order_id):
                 (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner=owner_filter) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner=owner_filter)) |
                 (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner__in=managed_owner_ids(owner_filter)) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner__in=managed_owner_ids(owner_filter)))
             )
-            order = get_object_or_404(kitchen_orders.filter(_oq_ko).select_for_update(of=('self',)), id=order_id, status='pending')
+            # locked_get: PostgreSQL refuses SELECT DISTINCT ... FOR UPDATE (it made this page fail)
+            order = locked_get(kitchen_orders.filter(_oq_ko), id=order_id, status='pending')
         else:
-            order = get_object_or_404(kitchen_orders.select_for_update(of=('self',)), id=order_id, status='pending')
+            order = locked_get(kitchen_orders, id=order_id, status='pending')
 
         order.status = 'confirmed'
         order.confirmed_by = request.user

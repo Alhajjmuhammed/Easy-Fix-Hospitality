@@ -19,3 +19,14 @@ class TemplateScriptBalanceTests(SimpleTestCase):
             if opened != closed:
                 bad.append(f'{path.relative_to(root)}: {opened} <script vs {closed} </script')
         self.assertEqual(bad, [])
+
+    def test_no_multiline_short_comments(self):
+        """A {# ... #} comment must fit on one line: Django prints a multi-line one as page text
+        (it showed at the bottom of every page once). Use {% comment %} for longer notes."""
+        bad = []
+        for base in (Path(settings.BASE_DIR) / 'templates', Path(settings.BASE_DIR) / 'marketplace_link'):
+            for path in base.rglob('*.html'):
+                for n, line in enumerate(path.read_text(encoding='utf-8', errors='ignore').splitlines(), 1):
+                    if '{#' in line and '#}' not in line[line.index('{#'):]:
+                        bad.append(f'{path.name}:{n}')
+        self.assertEqual(bad, [])

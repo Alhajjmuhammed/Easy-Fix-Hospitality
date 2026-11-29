@@ -61,7 +61,7 @@
                     <div class="card mb-4 border-warning">
                         <div class="card-body">
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="staff_meal" id="staff_meal" onchange="document.getElementById('staff-meal-fields').hidden = !this.checked;">
+                                <input class="form-check-input" type="checkbox" name="staff_meal" id="staff_meal" onchange="document.getElementById('staff-meal-fields').hidden = !this.checked; document.querySelectorAll('.sm-charged').forEach(function (e) { e.classList.toggle('d-none', this.checked); }, this); document.querySelectorAll('.sm-value').forEach(function (e) { e.classList.toggle('d-none', !this.checked); }, this);">
                                 <label class="form-check-label fw-semibold" for="staff_meal">
                                     <i class="bi bi-people me-1"></i> {% translate "Staff meal (not paid, not a sale)" %}
                                 </label>
@@ -116,20 +116,27 @@
                                 <span>{% translate "Subtotal" %}:</span>
                                 <span>{% currency_symbol %}{{ cart_total|floatformat:2 }}</span>
                             </div>
-                            <div class="d-flex justify-content-between align-items-center">
+                            <div class="d-flex justify-content-between align-items-center sm-charged">
                                 <span>{% blocktranslate with rate=tax_percentage|floatformat:"-2" %}Tax ({{ rate }}%){% endblocktranslate %}:</span>
                                 <span>{% currency_symbol %}{{ tax_amount|floatformat:2 }}</span>
                             </div>
                             {% if show_delivery_fee %}
-                            <div class="d-flex justify-content-between align-items-center">
+                            <div class="d-flex justify-content-between align-items-center sm-charged">
                                 <span>{% translate "Delivery fee" %}:</span>
                                 <span>{% if delivery_fee > 0 %}{% currency_symbol %}{{ delivery_fee|floatformat:2 }}{% else %}<span class="text-success">{% translate "Free" %}</span>{% endif %}</span>
                             </div>
                             {% endif %}
-                            <div class="d-flex justify-content-between align-items-center pt-2 border-top mt-2">
+                            <div class="d-flex justify-content-between align-items-center pt-2 border-top mt-2 sm-charged">
                                 <strong>{% translate "Total" %}:</strong>
                                 <strong class="text-primary">{% currency_symbol %}{{ final_total|floatformat:2 }}</strong>
                             </div>
+                            {% if can_staff_meal %}
+                            {# staff meal ticked: menu value only, nothing charged #}
+                            <div class="d-flex justify-content-between align-items-center pt-2 border-top mt-2 sm-value d-none">
+                                <strong>{% translate "Staff meal value" %}:</strong>
+                                <strong class="text-primary">{% currency_symbol %}{{ cart_total|floatformat:2 }}</strong>
+                            </div>
+                            {% endif %}
                         </div>
                     </div>
                     

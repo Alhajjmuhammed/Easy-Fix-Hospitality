@@ -162,7 +162,10 @@ class BlockingMatrix(TestCase):
             ok, _ = await com.connect()
             await com.disconnect()
             return ok
-        return 'open' if async_to_sync(go)() else 'BLOCKED'
+        # channels closes "old" DB connections around each database call; inside a TestCase on
+        # PostgreSQL (CONN_MAX_AGE > 0) that would close the test's own connection
+        with mock.patch('channels.db.close_old_connections'):
+            return 'open' if async_to_sync(go)() else 'BLOCKED'
 
     def customer_view(self, restaurant):
         h = {'HTTP_AUTHORIZATION': f'Token {self.cust_token}'}

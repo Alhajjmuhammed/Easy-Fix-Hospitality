@@ -7,7 +7,7 @@ preserving the system's current hardcoded behavior exactly.
 DEFAULT_ROLE_FEATURES = {
     'manager': [
         # Orders
-        'view_orders', 'place_orders', 'manage_orders', 'cancel_orders', 'transfer_orders',
+        'view_orders', 'place_orders', 'manage_orders', 'cancel_orders', 'transfer_orders', 'staff_meals',
         'request_bill',
         # Delivery
         'view_delivery', 'manage_delivery', 'assign_riders',

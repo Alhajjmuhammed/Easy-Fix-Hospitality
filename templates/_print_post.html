@@ -1,6 +1,6 @@
-{# Print / Reprint buttons (links marked data-print-post) send a POST with the CSRF token
+{% comment %} Print / Reprint buttons (links marked data-print-post) send a POST with the CSRF token
    instead of opening the address: the job is sent once, a refresh or a restored tab never
-   prints again, and no other website can make this printer print. #}
+   prints again, and no other website can make this printer print. {% endcomment %}
 <script>
 (function () {
   if (window.__printPostReady) return;
