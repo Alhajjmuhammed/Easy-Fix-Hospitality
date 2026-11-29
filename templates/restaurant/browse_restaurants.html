@@ -6,7 +6,7 @@
 {% block extra_css %}
 <style>
 .browse-hero {
-    background: linear-gradient(135deg, #fff0f6 0%, #fce4ef 100%);
+    background: #fff0f6;
     border-bottom: 1px solid #f5c6dc;
     padding: 3rem 1.5rem 2rem;
     text-align: center;
@@ -16,7 +16,7 @@
 
 .restaurant-card {
     border: none;
-    border-radius: 14px;
+    border-radius: 4px;
     box-shadow: 0 2px 10px rgba(0,0,0,0.07);
     transition: transform 0.18s, box-shadow 0.18s;
     text-decoration: none;
@@ -29,19 +29,19 @@
     color: inherit;
 }
 .restaurant-avatar {
-    width: 54px; height: 54px; border-radius: 12px;
-    background: linear-gradient(135deg, #d63384, #b02a6a);
+    width: 54px; height: 54px; border-radius: 4px;
+    background: #d63384;
     display: flex; align-items: center; justify-content: center;
     color: #fff; font-size: 1.3rem; font-weight: 700;
     flex-shrink: 0;
 }
-.badge-delivery { background: #e8f5e9; color: #2e7d32; font-size: 0.75rem; padding: 3px 10px; border-radius: 20px; font-weight: 600; }
-.badge-pickup   { background: #e3f2fd; color: #1565c0; font-size: 0.75rem; padding: 3px 10px; border-radius: 20px; font-weight: 600; }
+.badge-delivery { background: #e8f5e9; color: #2e7d32; font-size: 0.75rem; padding: 3px 10px; border-radius: 4px; font-weight: 600; }
+.badge-pickup   { background: #e3f2fd; color: #1565c0; font-size: 0.75rem; padding: 3px 10px; border-radius: 4px; font-weight: 600; }
 .search-wrap { max-width: 520px; margin: 1.5rem auto 0; }
 
 .active-session-card {
     border: 2px solid #d63384;
-    border-radius: 16px;
+    border-radius: 4px;
     background: #fff0f6;
     padding: 1.5rem;
     margin-bottom: 1.5rem;
@@ -88,10 +88,10 @@
             {% translate "Would you like to continue or choose a different restaurant?" %}
         </p>
         <div class="d-flex flex-wrap gap-3 justify-content-center">
-            <a href="{% url 'restaurant:menu' %}" class="btn btn-primary btn-lg px-4" style="background:#d63384; border-color:#d63384; border-radius:50px;">
+            <a href="{% url 'restaurant:menu' %}" class="btn btn-primary btn-lg px-4" style="background:#d63384; border-color:#d63384; border-radius:4px;">
                 <i class="bi bi-arrow-right me-2"></i>{% blocktranslate with name=active_restaurant_name %}Continue with {{ name }}{% endblocktranslate %}
             </a>
-            <a href="{% url 'restaurant:browse_restaurants' %}?switch=1" class="btn btn-outline-secondary btn-lg px-4" style="border-radius:50px;">
+            <a href="{% url 'restaurant:browse_restaurants' %}?switch=1" class="btn btn-outline-secondary btn-lg px-4" style="border-radius:4px;">
                 <i class="bi bi-arrow-repeat me-2"></i>{% translate "Choose Another Restaurant" %}
             </a>
         </div>

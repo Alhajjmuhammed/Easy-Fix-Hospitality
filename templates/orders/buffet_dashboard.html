@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load i18n %}
+{% load marketplace_link %}{# EasyFix Marketplace add-on #}
 {% load restaurant_tags %}
 
 {% block title %}{% translate "Buffet Dashboard" %} - {{ user.restaurant_name|default:_("Restaurant System") }}{% endblock %}
@@ -7,17 +8,17 @@
 {% block extra_css %}
 <style>
     .dashboard-header {
-        background: linear-gradient(120deg, #1e3c72 0%, #2a5298 100%);
+        background: #1e3c72;
         color: white;
         padding: 2rem 0;
-        border-radius: 10px;
+        border-radius: 4px;
         margin-bottom: 2rem;
         box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
     }
     
     .stat-card {
         background: rgba(255, 255, 255, 0.95);
-        border-radius: 15px;
+        border-radius: 4px;
         padding: 1.5rem;
         margin: 0.5rem 0;
         box-shadow: 0 5px 15px rgba(0, 0, 0, 0.08);
@@ -60,7 +61,7 @@
         font-weight: 600;
         padding: 1rem 1.5rem;
         margin-right: 0.5rem;
-        border-radius: 10px 10px 0 0;
+        border-radius: 4px 4px 0 0;
         transition: all 0.3s ease;
     }
     
@@ -71,7 +72,7 @@
     }
 
     .nav-tabs .nav-link.active {
-        background: linear-gradient(120deg, #1e3c72 0%, #2a5298 100%);
+        background: #1e3c72;
         color: white;
         border: none;
         transform: translateY(-2px);
@@ -80,7 +81,7 @@
     
     .order-card {
         background: white;
-        border-radius: 12px;
+        border-radius: 4px;
         box-shadow: 0 3px 10px rgba(0, 0, 0, 0.1);
         transition: all 0.3s ease;
         border-left: 5px solid;
@@ -127,7 +128,7 @@
         background: rgba(255, 193, 7, 0.1);
         color: #ffc107;
         padding: 0.3rem 0.8rem;
-        border-radius: 20px;
+        border-radius: 4px;
         font-weight: bold;
         font-size: 0.9rem;
     }
@@ -148,7 +149,7 @@
     .order-items {
         background: rgba(0, 0, 0, 0.02);
         padding: 0.8rem;
-        border-radius: 8px;
+        border-radius: 4px;
         margin-bottom: 1rem;
     }
     
@@ -173,7 +174,7 @@
         background: rgba(102, 126, 234, 0.1);
         color: #667eea;
         padding: 0.2rem 0.6rem;
-        border-radius: 12px;
+        border-radius: 4px;
         font-weight: bold;
         font-size: 0.85rem;
     }
@@ -185,12 +186,12 @@
     }
     
     .btn-confirm {
-        background: linear-gradient(45deg, #007bff, #0056b3);
+        background: #007bff;
         border: none;
         color: white;
         font-weight: 600;
         padding: 0.6rem 1.2rem;
-        border-radius: 8px;
+        border-radius: 4px;
         transition: all 0.3s ease;
     }
     
@@ -201,12 +202,12 @@
     }
     
     .btn-served, .btn-purple {
-        background: linear-gradient(45deg, #6f42c1, #5a2d91);
+        background: #6f42c1;
         border: none;
         color: white;
         font-weight: 600;
         padding: 0.6rem 1.2rem;
-        border-radius: 8px;
+        border-radius: 4px;
         transition: all 0.3s ease;
     }
     
@@ -230,7 +231,7 @@
     
     .refresh-info {
         background: rgba(255, 255, 255, 0.95);
-        border-radius: 10px;
+        border-radius: 4px;
         padding: 1rem;
         margin-bottom: 1rem;
         text-align: center;
@@ -440,7 +441,7 @@
                         <tbody>
                             {% for order in pending_orders %}
                                 <tr>
-                                    <td><strong>#{{ order.order_number }}</strong></td>
+                                    <td><strong>#{{ order.order_number }}</strong>{% mp_badge order %}</td>
                                     <td><span class="badge bg-primary">{{ order.table_info.tbl_no|default:order.get_order_type_display }}</span></td>
                                     <td>{{ order.ordered_by }}</td>
                                     <td>{{ order.created_at|date:"H:i" }}</td>
@@ -498,7 +499,7 @@
                         <tbody>
                             {% for order in confirmed_orders %}
                                 <tr>
-                                    <td><strong>#{{ order.order_number }}</strong></td>
+                                    <td><strong>#{{ order.order_number }}</strong>{% mp_badge order %}</td>
                                     <td><span class="badge bg-warning">{{ order.table_info.tbl_no|default:order.get_order_type_display }}</span></td>
                                     <td>{{ order.ordered_by }}</td>
                                     <td>{{ order.created_at|date:"H:i" }}</td>
@@ -562,7 +563,7 @@
                         <tbody>
                             {% for order in preparing_orders %}
                                 <tr>
-                                    <td><strong>#{{ order.order_number }}</strong></td>
+                                    <td><strong>#{{ order.order_number }}</strong>{% mp_badge order %}</td>
                                     <td><span class="badge bg-info">{{ order.table_info.tbl_no|default:order.get_order_type_display }}</span></td>
                                     <td>{{ order.ordered_by }}</td>
                                     <td>{{ order.created_at|date:"H:i" }}</td>
@@ -626,7 +627,7 @@
                         <tbody>
                             {% for order in ready_orders %}
                                 <tr class="table-success">
-                                    <td><strong>#{{ order.order_number }}</strong></td>
+                                    <td><strong>#{{ order.order_number }}</strong>{% mp_badge order %}</td>
                                     <td><span class="badge bg-success">{{ order.table_info.tbl_no|default:order.get_order_type_display }}</span></td>
                                     <td>{{ order.ordered_by }}</td>
                                     <td>{{ order.created_at|date:"H:i" }}</td>
@@ -649,6 +650,7 @@
                                             <a data-print-post href="{% url 'orders:reprint_buffet' order.id %}" target="_blank" class="btn btn-info btn-sm me-1">
                                                 <i class="fas fa-print"></i> {% translate "Reprint" %} BUFFET
                                             </a>
+                                            {% if order|mp_is_marketplace %}{% mp_handover_button order %}{% else %}
                                             <form method="post" action="{% url 'orders:update_order_status' order.id %}" class="d-inline">
                                                 {% csrf_token %}
                                                 <input type="hidden" name="status" value="served">
@@ -656,6 +658,7 @@
                                                     <i class="fas fa-check-double"></i> {% translate "Mark Served" %}
                                                 </button>
                                             </form>
+                                            {% endif %}
                                         </div>
                                     </td>
                                 </tr>
@@ -689,7 +692,7 @@
                         <tbody>
                             {% for order in served_orders %}
                                 <tr class="table-light">
-                                    <td><strong>#{{ order.order_number }}</strong></td>
+                                    <td><strong>#{{ order.order_number }}</strong>{% mp_badge order %}</td>
                                     <td><span class="badge bg-secondary">{{ order.table_info.tbl_no|default:order.get_order_type_display }}</span></td>
                                     <td>{{ order.ordered_by }}</td>
                                     <td>{{ order.created_at|date:"H:i" }}</td>
@@ -745,6 +748,8 @@
 {% endblock %}
 
 {% block extra_js %}
+{% mp_dashboard_assets %}{# EasyFix Marketplace add-on: hand-over dialog + new-order poll #}
+
 <script>
 // Auto refresh functionality
 document.addEventListener('DOMContentLoaded', function() {

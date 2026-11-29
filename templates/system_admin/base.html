@@ -197,7 +197,7 @@
         /* Cards */
         .stat-card {
             background: white;
-            border-radius: 10px;
+            border-radius: 4px;
             padding: 25px;
             box-shadow: 0 2px 10px rgba(0,0,0,0.08);
             border-left: 4px solid var(--sidebar-active);
@@ -281,11 +281,11 @@
                 top: 20px;
                 left: 20px;
                 z-index: 1060;
-                background: linear-gradient(135deg, var(--sidebar-bg), #34495e);
+                background: var(--sidebar-bg);
                 color: white;
                 border: none;
                 padding: 12px 14px;
-                border-radius: 12px;
+                border-radius: 4px;
                 font-size: 1.1rem;
                 box-shadow: 0 4px 12px rgba(44, 62, 80, 0.3);
                 transition: all 0.3s ease;
@@ -293,7 +293,7 @@
             }
             
             .mobile-toggle:hover {
-                background: linear-gradient(135deg, #34495e, var(--sidebar-bg));
+                background: #34495e;
                 transform: translateY(-2px);
                 box-shadow: 0 6px 16px rgba(44, 62, 80, 0.4);
             }
@@ -313,10 +313,10 @@
                 position: sticky;
                 top: 0;
                 padding: 15px 20px 15px 70px;
-                background: linear-gradient(135deg, #ffffff, #f8f9fa);
+                background: #ffffff;
                 border-bottom: 1px solid #e9ecef;
                 box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-                border-radius: 0 0 16px 16px;
+                border-radius: 0 0 4px 4px;
                 margin-bottom: 20px;
                 z-index: 100;
                 backdrop-filter: blur(10px);
@@ -332,7 +332,7 @@
             /* Improved mobile card styling */
             .card {
                 border: none;
-                border-radius: 16px;
+                border-radius: 4px;
                 box-shadow: 0 4px 20px rgba(0,0,0,0.08);
                 margin-bottom: 20px;
                 overflow: hidden;
@@ -366,8 +366,8 @@
             
             /* Professional stats cards for mobile */
             .stats-card {
-                background: linear-gradient(135deg, #fff, #f8f9fa);
-                border-radius: 16px;
+                background: #fff;
+                border-radius: 4px;
                 padding: 20px;
                 text-align: center;
                 border: 1px solid #e9ecef;
@@ -417,7 +417,7 @@
 
         /* Enhanced Form Styles */
         .form-control-lg {
-            border-radius: 8px;
+            border-radius: 4px;
             border: 2px solid #e9ecef;
             transition: all 0.3s ease;
             font-size: 1rem;
@@ -473,18 +473,18 @@
         }
 
         .progress {
-            border-radius: 10px;
+            border-radius: 4px;
             overflow: hidden;
         }
 
         .alert {
             border: none;
-            border-radius: 10px;
+            border-radius: 4px;
         }
 
         .btn-lg {
             padding: 12px 30px;
-            border-radius: 8px;
+            border-radius: 4px;
             font-weight: 600;
         }
 
@@ -506,7 +506,7 @@
         }
 
         .toast {
-            border-radius: 10px;
+            border-radius: 4px;
             box-shadow: 0 4px 12px rgba(0,0,0,0.15);
         }
 
@@ -523,7 +523,7 @@
 
         /* Custom Select Styles */
         .form-select {
-            border-radius: 8px;
+            border-radius: 4px;
             border: 2px solid #e9ecef;
             transition: all 0.3s ease;
         }
@@ -547,6 +547,7 @@
             .replace(/`/g, '&#96;');
     }
     </script>
+{% load static %}<link rel="stylesheet" href="{% static 'css/easyfix-theme.css' %}?v=3">{# EasyFix flat theme: loads last #}
 </head>
 <body>
     <!-- Mobile Toggle Button -->
@@ -704,14 +705,7 @@
 
         <!-- Page Content -->
         <div class="content-wrapper">
-            {% if messages %}
-                {% for message in messages %}
-                <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
-                    {{ message }}
-                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                </div>
-                {% endfor %}
-            {% endif %}
+    {% include '_toasts.html' %}
 
             {% block content %}
             {% endblock %}

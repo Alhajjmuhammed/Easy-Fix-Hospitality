@@ -22,6 +22,7 @@ from accounts.models import User, Role, get_owner_filter
 from restaurant.models import Product, MainCategory, SubCategory, TableInfo, validate_image_file
 from restaurant.models_restaurant import Restaurant
 from orders.models import Order, OrderItem
+from marketplace_link.services import hide_marketplace_tables, hide_system_users, served_block_message  # EasyFix Marketplace add-on
 from django.http import JsonResponse, HttpResponse
 from django.views.decorators.http import require_POST, require_http_methods
 from django.template.loader import render_to_string
@@ -174,24 +175,24 @@ def admin_dashboard(request):
             # Administrators see everything
             if view_all_restaurants or not current_restaurant:
                 # All restaurants view
-                total_users = User.objects.count()
+                total_users = hide_system_users(User.objects).count()
                 total_orders = Order.objects.count()
                 total_products = Product.objects.count()
-                total_tables = TableInfo.objects.count()
+                total_tables = hide_marketplace_tables(TableInfo.objects).count()
                 context_name = "All Restaurants (Admin)"
             else:
                 # Specific restaurant for admin
                 # Count: owner + their staff
                 if current_restaurant.is_main_restaurant:
-                    staff_count = User.objects.filter(owner=current_restaurant.main_owner).count()
+                    staff_count = hide_system_users(User.objects).filter(owner=current_restaurant.main_owner).count()
                     total_users = 1 + staff_count  # main owner + staff
                 else:
-                    staff_count = User.objects.filter(owner=current_restaurant.branch_owner).count()
+                    staff_count = hide_system_users(User.objects).filter(owner=current_restaurant.branch_owner).count()
                     total_users = 1 + staff_count  # branch owner + staff
                 _tables_q, _products_q = restaurant_tables_products_q(current_restaurant)
                 total_orders = Order.objects.filter(restaurant_orders_q(current_restaurant)).count()
                 total_products = Product.objects.filter(_products_q).count()
-                total_tables = TableInfo.objects.filter(_tables_q).count()
+                total_tables = hide_marketplace_tables(TableInfo.objects.filter(_tables_q)).count()
                 context_name = f"{current_restaurant.name} (Admin)"
                 
         elif request.user.is_main_owner():
@@ -209,9 +210,9 @@ def admin_dashboard(request):
                     .values_list('branch_owner_id', flat=True)
                 )
                 # Count: main owner (1) + main staff + branch owners + branch staff
-                main_staff = User.objects.filter(owner=request.user).count()
+                main_staff = hide_system_users(User.objects).filter(owner=request.user).count()
                 branch_count = len(branch_owner_ids)
-                branch_staff = User.objects.filter(owner__in=branch_owner_ids).count()
+                branch_staff = hide_system_users(User.objects).filter(owner__in=branch_owner_ids).count()
                 total_users = 1 + main_staff + branch_count + branch_staff
                 total_orders = Order.objects.filter(
                     Q(table_info__restaurant__in=owned_restaurants) |
@@ -223,7 +224,7 @@ def admin_dashboard(request):
                     Q(main_category__restaurant__in=owned_restaurants) |
                     Q(main_category__owner__in=all_owner_ids)
                 ).count()
-                total_tables = TableInfo.objects.filter(
+                total_tables = hide_marketplace_tables(TableInfo.objects).filter(
                     Q(restaurant__in=owned_restaurants) |
                     Q(owner__in=all_owner_ids)
                 ).count()
@@ -236,14 +237,14 @@ def admin_dashboard(request):
                 # Count branch owner + their staff
                 if current_restaurant.is_main_restaurant:
                     # Main restaurant: count main owner + their staff
-                    total_users = 1 + User.objects.filter(owner=current_restaurant.main_owner).count()
+                    total_users = 1 + hide_system_users(User.objects).filter(owner=current_restaurant.main_owner).count()
                 else:
                     # Branch: count branch owner + their staff
-                    total_users = 1 + User.objects.filter(owner=current_restaurant.branch_owner).count()
+                    total_users = 1 + hide_system_users(User.objects).filter(owner=current_restaurant.branch_owner).count()
                 _tables_q, _products_q = restaurant_tables_products_q(current_restaurant)
                 total_orders = Order.objects.filter(restaurant_orders_q(current_restaurant)).count()
                 total_products = Product.objects.filter(_products_q).count()
-                total_tables = TableInfo.objects.filter(_tables_q).count()
+                total_tables = hide_marketplace_tables(TableInfo.objects.filter(_tables_q)).count()
                 context_name = current_restaurant.name
                 
         elif request.user.is_manager():
@@ -297,18 +298,18 @@ def admin_dashboard(request):
                     raise PermissionDenied("You don't have access to this restaurant.")
                 
                 # Count: owner themselves (1) + their staff
-                staff_count = User.objects.filter(owner=request.user).count()
+                staff_count = hide_system_users(User.objects).filter(owner=request.user).count()
                 total_users = 1 + staff_count
                 _tables_q, _products_q = restaurant_tables_products_q(current_restaurant)
                 total_orders = Order.objects.filter(restaurant_orders_q(current_restaurant)).count()
                 total_products = Product.objects.filter(_products_q).count()
-                total_tables = TableInfo.objects.filter(_tables_q).count()
+                total_tables = hide_marketplace_tables(TableInfo.objects.filter(_tables_q)).count()
                 context_name = current_restaurant.name
             else:
                 # Fallback to legacy owner filter
                 owner_filter = get_owner_filter(request.user)
                 if owner_filter:
-                    total_users = User.objects.filter(owner=owner_filter).count() + 1
+                    total_users = hide_system_users(User.objects).filter(owner=owner_filter).count() + 1
                     total_orders = Order.objects.filter(
                         Q(table_info__owner=owner_filter) |
                         Q(table_info__restaurant__main_owner=owner_filter) |
@@ -321,7 +322,7 @@ def admin_dashboard(request):
                         Q(main_category__restaurant__main_owner=owner_filter) |
                         Q(main_category__restaurant__branch_owner=owner_filter)
                     ).distinct().count()
-                    total_tables = TableInfo.objects.filter(
+                    total_tables = hide_marketplace_tables(TableInfo.objects).filter(
                         Q(owner=owner_filter) |
                         Q(restaurant__main_owner=owner_filter) |
                         Q(restaurant__branch_owner=owner_filter)
@@ -587,6 +588,8 @@ def manage_users(request):
     except PermissionDenied:
         messages.error(request, 'You are not associated with any restaurant.')
         return redirect('restaurant:home')
+
+    users = hide_system_users(users)  # EasyFix Marketplace add-on: hide its system account
 
     # Apply filters
     search_query = request.GET.get('search', '').strip()
@@ -1103,6 +1106,8 @@ def manage_tables(request):
                 tables = TableInfo.objects.filter(table_query)
             else:
                 tables = TableInfo.objects.none()
+        
+        tables = hide_marketplace_tables(tables)  # EasyFix Marketplace add-on: hidden virtual table
         
         # Apply search filter
         if search_query:
@@ -3885,6 +3890,12 @@ def update_order_status(request):
             ok, msg = _admin_cancel_order(request, order, request.POST.get('reason'))
             return JsonResponse({'success': ok, 'message': msg})
 
+        
+        # EasyFix Marketplace add-on: marketplace orders are served only through "Hand over".
+        block_message = served_block_message(order, new_status)
+        if block_message:
+            return JsonResponse({'success': False, 'message': block_message})
+        
         old_status = order.status
         order.status = new_status
         
@@ -4048,6 +4059,10 @@ def edit_order(request, order_id):
             order.special_instructions = special_instructions
 
             if status and status in [choice[0] for choice in Order.STATUS_CHOICES] and not cancelling:
+                # EasyFix Marketplace add-on: marketplace orders are served only through "Hand over".
+                block_message = served_block_message(order, status)
+                if block_message:
+                    return JsonResponse({'success': False, 'message': block_message})
                 order.status = status
 
             with transaction.atomic():
@@ -4089,6 +4104,7 @@ def edit_order(request, order_id):
     else:
         tables = TableInfo.objects.all()
         customers = User.objects.filter(role__name='Customer')
+    tables = hide_marketplace_tables(tables)  # EasyFix Marketplace add-on
     
     context = {
         'order': order,

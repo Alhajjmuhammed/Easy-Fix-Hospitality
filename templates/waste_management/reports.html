@@ -1,4 +1,4 @@
-﻿{% extends 'admin_panel/base.html' %}
+{% extends 'admin_panel/base.html' %}
 {% load i18n %}
 {% load static %}
 {% load restaurant_tags %}
@@ -79,7 +79,7 @@
 <!-- Branch/Location Performance (when viewing all restaurants) -->
 {% if branch_performance %}
 <div class="card mt-4">
-    <div class="card-header" style="background: linear-gradient(120deg, #1e3c72 0%, #2a5298 100%); color: white;">
+    <div class="card-header" style="background: #1e3c72; color: white;">
         <h5 class="mb-0"><i class="fas fa-chart-bar mr-2"></i>{% translate "Waste Performance by Location" %}</h5>
     </div>
     <div class="card-body">

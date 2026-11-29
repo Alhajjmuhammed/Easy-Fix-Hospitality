@@ -7,20 +7,20 @@
 {% block extra_css %}
 <style>
   .kpi-card {
-    background:#fff; border:1px solid #e8ecef; border-radius:10px;
+    background:#fff; border:1px solid #e8ecef; border-radius:4px;
     padding:18px 14px; display:flex; align-items:center; gap:12px;
     height:100%; transition:box-shadow .15s;
   }
   .kpi-card:hover { box-shadow:0 4px 16px rgba(0,0,0,.08); }
   .kpi-icon {
-    width:50px; height:50px; border-radius:12px;
+    width:50px; height:50px; border-radius:4px;
     display:flex; align-items:center; justify-content:center;
     font-size:20px; color:#fff; flex-shrink:0;
   }
   .kpi-body h3 { font-size:1.5rem; font-weight:700; margin:0; line-height:1.1; }
   .kpi-body p  { font-size:.75rem; color:#6c757d; margin:2px 0 0; }
 
-  .chart-card { background:#fff; border:1px solid #e8ecef; border-radius:10px; overflow:hidden; }
+  .chart-card { background:#fff; border:1px solid #e8ecef; border-radius:4px; overflow:hidden; }
   .ch-header {
     padding:13px 18px; border-bottom:1px solid #f0f2f5;
     font-weight:600; font-size:.85rem; color:#2c3e50;
@@ -46,37 +46,37 @@
 <div class="row g-3 mb-4">
   <div class="col-6 col-md-4 col-lg-2">
     <div class="kpi-card">
-      <div class="kpi-icon" style="background:linear-gradient(135deg,#3498db,#2980b9)"><i class="fas fa-store"></i></div>
+      <div class="kpi-icon" style="background:#3498db"><i class="fas fa-store"></i></div>
       <div class="kpi-body"><h3>{{ stats.total_restaurants }}</h3><p>Restaurants</p></div>
     </div>
   </div>
   <div class="col-6 col-md-4 col-lg-2">
     <div class="kpi-card">
-      <div class="kpi-icon" style="background:linear-gradient(135deg,#27ae60,#229954)"><i class="fas fa-users"></i></div>
+      <div class="kpi-icon" style="background:#27ae60"><i class="fas fa-users"></i></div>
       <div class="kpi-body"><h3>{{ stats.total_users }}</h3><p>Total Users</p></div>
     </div>
   </div>
   <div class="col-6 col-md-4 col-lg-2">
     <div class="kpi-card">
-      <div class="kpi-icon" style="background:linear-gradient(135deg,#f39c12,#e67e22)"><i class="fas fa-clipboard-list"></i></div>
+      <div class="kpi-icon" style="background:#f39c12"><i class="fas fa-clipboard-list"></i></div>
       <div class="kpi-body"><h3>{{ stats.total_orders }}</h3><p>Total Orders</p></div>
     </div>
   </div>
   <div class="col-6 col-md-4 col-lg-2">
     <div class="kpi-card">
-      <div class="kpi-icon" style="background:linear-gradient(135deg,#9b59b6,#8e44ad)"><i class="fas fa-box"></i></div>
+      <div class="kpi-icon" style="background:#9b59b6"><i class="fas fa-box"></i></div>
       <div class="kpi-body"><h3>{{ stats.total_products }}</h3><p>Products</p></div>
     </div>
   </div>
   <div class="col-6 col-md-4 col-lg-2">
     <div class="kpi-card">
-      <div class="kpi-icon" style="background:linear-gradient(135deg,#e74c3c,#c0392b)"><i class="fas fa-tags"></i></div>
+      <div class="kpi-icon" style="background:#e74c3c"><i class="fas fa-tags"></i></div>
       <div class="kpi-body"><h3>{{ stats.total_categories }}</h3><p>Categories</p></div>
     </div>
   </div>
   <div class="col-6 col-md-4 col-lg-2">
     <div class="kpi-card">
-      <div class="kpi-icon" style="background:linear-gradient(135deg,#34495e,#2c3e50)"><i class="fas fa-chair"></i></div>
+      <div class="kpi-icon" style="background:#34495e"><i class="fas fa-chair"></i></div>
       <div class="kpi-body"><h3>{{ stats.total_tables }}</h3><p>Tables</p></div>
     </div>
   </div>

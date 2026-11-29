@@ -803,7 +803,8 @@ def sync_pull(request):
         Q(restaurant__main_owner=owner) |
         Q(restaurant__branch_owner=owner)
     )
-    tables = TableInfo.objects.filter(pull_table_q).distinct().order_by('tbl_no').prefetch_related(
+    # EasyFix Marketplace add-on: its hidden table is not a real table
+    tables = TableInfo.objects.filter(pull_table_q, marketplace_link__isnull=True).distinct().order_by('tbl_no').prefetch_related(
         Prefetch(
             'orders',
             queryset=Order.objects.filter(

@@ -1,5 +1,6 @@
 {% extends 'admin_panel/base.html' %}
 {% load i18n %}
+{% load marketplace_link %}{# EasyFix Marketplace add-on #}
 
 {% block title %}{% translate "Orders Management" %} - {% translate "Admin Panel" %}{% endblock %}
 
@@ -472,6 +473,8 @@
 {% translate "Ready" as t_st_ready %}
 {% translate "Served" as t_st_served %}
 {% endautoescape %}
+{% mp_dashboard_assets %}{# EasyFix Marketplace add-on: hand-over dialog + new-order poll #}
+
 <script>
 $(document).ready(function() {
     // Filter form auto-submit

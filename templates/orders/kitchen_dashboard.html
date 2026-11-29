@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% load i18n %}
 {% load restaurant_tags %}
+{% load marketplace_link %}{# EasyFix Marketplace add-on #}
 
 {% block title %}{% translate "Kitchen Dashboard" %} - {{ user.restaurant_name|default:_("Restaurant System") }}{% endblock %}
 
@@ -46,7 +47,8 @@ main.container.my-4 {
 body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
 
 /* ── Reset & base ───────────────────────────────────────────────────────── */
-.kds * { box-sizing: border-box; font-family: 'Inter', system-ui, sans-serif; }
+.kds * { box-sizing: border-box; }
+.kds *:not(i):not([class*="fa-"]):not(.fa):not(.fas):not(.far):not(.fab) { font-family: 'Inter', system-ui, sans-serif; }  /* icons keep their own font */
 /* padding-bottom reserves space for the fixed bottom bar (~130px without icons) */
 .kds { background: var(--bg); min-height: 100vh; padding-bottom: 140px; width:100%; }
 @keyframes livepulse { 0%,100% { box-shadow:0 0 0 0 rgba(34,197,94,.5); } 60% { box-shadow:0 0 0 8px rgba(34,197,94,0); } }
@@ -72,14 +74,14 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
 .kds-sub   { font-size:.75rem; color:var(--muted); margin-top:.1rem; }
 .kds-live-badge {
     background:#dcfce7; border:1px solid #86efac;
-    color:#166534; border-radius:20px; padding:.25rem .75rem;
+    color:#166534; border-radius:4px; padding:.25rem .75rem;
     font-size:.65rem; font-weight:800; letter-spacing:.1em; text-transform:uppercase;
 }
 
 /* always-visible 15s refresh pill */
 .kds-refresh-pill {
     background: #eff6ff; border:1px solid #bfdbfe;
-    color: #1d4ed8; border-radius:20px; padding:.28rem .9rem;
+    color: #1d4ed8; border-radius:4px; padding:.28rem .9rem;
     font-size:.75rem; font-weight:700; display:flex; align-items:center; gap:.45rem;
 }
 .kds-refresh-pill.reconnecting {
@@ -89,7 +91,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
 
 .kds-report-btn {
     background:#f1f5f9; border:1px solid var(--border);
-    color:var(--text); border-radius:9px; padding:.4rem 1rem;
+    color:var(--text); border-radius:4px; padding:.4rem 1rem;
     font-size:.8rem; font-weight:600; text-decoration:none;
     display:flex; align-items:center; gap:.45rem;
     transition: background .2s;
@@ -162,7 +164,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
 .kds-stages-wrap { border-bottom: 1px solid var(--border); padding:.5rem 1.25rem; }
 
 /* Compact stages inside the bottom bar — no icon, just number + label */
-.kds-sticky .kds-stage      { padding:.45rem .4rem .4rem; border-radius:10px; }
+.kds-sticky .kds-stage      { padding:.45rem .4rem .4rem; border-radius:4px; }
 .kds-sticky .kds-stage-num  { font-size:1.65rem; }
 .kds-sticky .kds-stage-icon { display:none; }
 .kds-sticky .kds-stage-lbl  { font-size:.58rem; }
@@ -202,7 +204,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
 .kds-order-no span { color: var(--cc); }
 .kds-tbl-badge {
     background: var(--cc); color:#fff;
-    border-radius:8px; padding:.25rem .7rem;
+    border-radius:4px; padding:.25rem .7rem;
     font-size:.78rem; font-weight:800;
     display:flex; align-items:center; gap:.3rem;
 }
@@ -254,7 +256,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
 /* buttons */
 .kds-btn {
     display:inline-flex; align-items:center; gap:.35rem;
-    padding:.42rem .85rem; border-radius:8px;
+    padding:.42rem .85rem; border-radius:4px;
     font-size:.78rem; font-weight:700; border:none; cursor:pointer;
     text-decoration:none; transition:opacity .15s, transform .15s;
     letter-spacing:.01em;
@@ -312,7 +314,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
 }
 .kds-page-btn {
     background:var(--surface2); border:1px solid var(--border);
-    color:var(--muted); border-radius:7px; padding:.3rem .65rem;
+    color:var(--muted); border-radius:4px; padding:.3rem .65rem;
     font-size:.78rem; font-weight:600; text-decoration:none; cursor:pointer;
     transition:background .15s;
 }
@@ -346,7 +348,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
     /* Stage selector */
     .kds-stages-wrap { padding:1rem 2rem; }
     .kds-stages { gap:.85rem; }
-    .kds-stage  { padding:1.4rem .75rem 1.2rem; border-radius:18px; }
+    .kds-stage  { padding:1.4rem .75rem 1.2rem; border-radius:4px; }
     .kds-stage-icon { width:46px; height:46px; font-size:1.15rem; }
     .kds-stage-num  { font-size:3rem; }
     .kds-stage-lbl  { font-size:.7rem; letter-spacing:.12em; }
@@ -356,10 +358,10 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
     .kds-grid { grid-template-columns: repeat(3, 1fr) !important; gap:1.25rem; width:100% !important; }
 
     /* Order card */
-    .kds-card { border-top-width:5px; border-radius:16px; }
+    .kds-card { border-top-width:5px; border-radius:4px; }
     .kds-card-top { padding:1rem 1.25rem; }
     .kds-order-no { font-size:1.5rem; }
-    .kds-tbl-badge { font-size:.88rem; padding:.32rem .85rem; border-radius:10px; }
+    .kds-tbl-badge { font-size:.88rem; padding:.32rem .85rem; border-radius:4px; }
 
     .kds-card-meta { padding:.65rem 1.25rem; }
     .kds-cust   { font-size:.92rem; }
@@ -368,12 +370,12 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
     .kds-card-items { padding:.85rem 1.25rem; }
     .kds-item { padding:.5rem 0; }
     .kds-item-name { font-size:1.05rem; }
-    .kds-qty  { font-size:.88rem; padding:.18rem .65rem; border-radius:8px; }
+    .kds-qty  { font-size:.88rem; padding:.18rem .65rem; border-radius:4px; }
     .kds-note { font-size:.82rem; }
 
     .kds-card-foot { padding:.75rem 1.25rem; }
     .kds-timer { font-size:.92rem; }
-    .kds-btn { font-size:.88rem; padding:.55rem 1.1rem; border-radius:10px; }
+    .kds-btn { font-size:.88rem; padding:.55rem 1.1rem; border-radius:4px; }
 
     /* Served log */
     .kds-log { font-size:.95rem; }
@@ -399,7 +401,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
     /* Stage selector */
     .kds-stages-wrap { padding:1.15rem 2.5rem; }
     .kds-stages { gap:1rem; }
-    .kds-stage  { padding:1.65rem 1rem 1.45rem; border-radius:20px; }
+    .kds-stage  { padding:1.65rem 1rem 1.45rem; border-radius:4px; }
     .kds-stage-icon { width:54px; height:54px; font-size:1.35rem; }
     .kds-stage-num  { font-size:3.8rem; }
     .kds-stage-lbl  { font-size:.78rem; letter-spacing:.14em; }
@@ -409,10 +411,10 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
     .kds-grid { grid-template-columns: repeat(4, 1fr) !important; gap:1.5rem; width:100% !important; }
 
     /* Order card — dramatically larger for reading from a distance */
-    .kds-card { border-top-width:6px; border-radius:20px; }
+    .kds-card { border-top-width:6px; border-radius:4px; }
     .kds-card-top { padding:1.2rem 1.5rem; }
     .kds-order-no { font-size:1.9rem; }
-    .kds-tbl-badge { font-size:1rem; padding:.38rem 1rem; border-radius:12px; }
+    .kds-tbl-badge { font-size:1rem; padding:.38rem 1rem; border-radius:4px; }
 
     .kds-card-meta { padding:.75rem 1.5rem; }
     .kds-cust   { font-size:1rem; gap:.55rem; }
@@ -421,14 +423,14 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
     .kds-card-items { padding:1rem 1.5rem; }
     .kds-item { padding:.6rem 0; }
     .kds-item-name { font-size:1.2rem; font-weight:600; }
-    .kds-qty  { font-size:1rem; padding:.22rem .75rem; border-radius:9px; }
+    .kds-qty  { font-size:1rem; padding:.22rem .75rem; border-radius:4px; }
     .kds-note { font-size:.9rem; }
 
     .kds-card-foot { padding:.9rem 1.5rem; }
     .kds-timer { font-size:1.05rem; }
     .kds-btn {
         font-size:1rem; padding:.7rem 1.35rem;
-        border-radius:12px; gap:.5rem;
+        border-radius:4px; gap:.5rem;
     }
 
     /* Served log */
@@ -454,7 +456,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
                     {% for order in pending_orders %}
                     <div class="kds-card" style="--cc:var(--c-pending);">
                         <div class="kds-card-top">
-                            <span class="kds-order-no"><span>#</span>{{ order.order_number }}</span>
+                            <span class="kds-order-no"><span>#</span>{{ order.order_number }}{% mp_badge order %}</span>
                             <span class="kds-tbl-badge">
                                 <i class="fas fa-utensils" style="font-size:.6rem;"></i>
                                 {{ order.table_info.tbl_no|default:order.get_order_type_display }}
@@ -515,7 +517,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
                     {% for order in confirmed_orders %}
                     <div class="kds-card" style="--cc:var(--c-confirmed);">
                         <div class="kds-card-top">
-                            <span class="kds-order-no"><span>#</span>{{ order.order_number }}</span>
+                            <span class="kds-order-no"><span>#</span>{{ order.order_number }}{% mp_badge order %}</span>
                             <span class="kds-tbl-badge">
                                 <i class="fas fa-utensils" style="font-size:.6rem;"></i>
                                 {{ order.table_info.tbl_no|default:order.get_order_type_display }}
@@ -577,7 +579,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
                     {% for order in preparing_orders %}
                     <div class="kds-card" style="--cc:var(--c-preparing);">
                         <div class="kds-card-top">
-                            <span class="kds-order-no"><span>#</span>{{ order.order_number }}</span>
+                            <span class="kds-order-no"><span>#</span>{{ order.order_number }}{% mp_badge order %}</span>
                             <span class="kds-tbl-badge">
                                 <i class="fas fa-utensils" style="font-size:.6rem;"></i>
                                 {{ order.table_info.tbl_no|default:order.get_order_type_display }}
@@ -639,7 +641,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
                     {% for order in ready_orders %}
                     <div class="kds-card" style="--cc:var(--c-ready);">
                         <div class="kds-card-top">
-                            <span class="kds-order-no"><span>#</span>{{ order.order_number }}</span>
+                            <span class="kds-order-no"><span>#</span>{{ order.order_number }}{% mp_badge order %}</span>
                             <span class="kds-tbl-badge">
                                 <i class="fas fa-utensils" style="font-size:.6rem;"></i>
                                 {{ order.table_info.tbl_no|default:order.get_order_type_display }}
@@ -672,6 +674,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
                                 <a data-print-post href="{% url 'orders:reprint_kot' order.id %}" target="_blank" class="kds-btn kds-btn-kot">
                                     <i class="fas fa-print"></i> KOT
                                 </a>
+                                {% if order|mp_is_marketplace %}{% mp_handover_button order %}{% else %}
                                 <form method="post" action="{% url 'orders:update_order_status' order.id %}" style="margin:0;">
                                     {% csrf_token %}
                                     <input type="hidden" name="status" value="served">
@@ -679,6 +682,7 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
                                         <i class="fas fa-check-double"></i> {% translate "Served" %}
                                     </button>
                                 </form>
+                                {% endif %}
                             </div>
                         </div>
                     </div>
@@ -838,6 +842,8 @@ body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
 {% endblock %}
 
 {% block extra_js %}
+{% mp_dashboard_assets %}{# EasyFix Marketplace add-on: hand-over dialog + new-order poll #}
+
 <script>
 // ── Refresh: the WebSocket pushes changes; the 15-second reload runs only while it is
 //    NOT connected (no socket for this page, or reconnecting), so a connected kitchen

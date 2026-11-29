@@ -14,6 +14,7 @@ from accounts.models import User, Role, RestaurantSubscription, SubscriptionLog
 from restaurant.models import MainCategory, SubCategory, Product, TableInfo
 from restaurant.models_restaurant import Restaurant
 from orders.models import Order, OrderItem, DeliveryRider, DeliveryAssignment
+from marketplace_link.services import hide_marketplace_tables, hide_system_users  # EasyFix Marketplace add-on: not in counts
 from django.contrib.auth.hashers import make_password
 from datetime import date, timedelta, datetime
 from .models import MobileAppRelease
@@ -116,7 +117,7 @@ def system_dashboard(request):
     total_users = _user_stats['total']
     total_categories = MainCategory.objects.count()
     total_products = Product.objects.count()
-    total_tables = TableInfo.objects.count()
+    total_tables = hide_marketplace_tables(TableInfo.objects).count()
     total_orders = Order.objects.count()
     
     # Recent activity
@@ -217,7 +218,7 @@ def statistics(request):
         'total_orders': Order.objects.count(),
         'total_products': Product.objects.count(),
         'total_categories': MainCategory.objects.count(),
-        'total_tables': TableInfo.objects.count(),
+        'total_tables': hide_marketplace_tables(TableInfo.objects).count(),
     }
     
     # Time-based statistics — 2 aggregates instead of 6 separate count queries
@@ -2274,7 +2275,7 @@ def manage_tables(request):
     page = request.GET.get('page', 1)
     
     # Get total count before any filtering
-    total_tables = TableInfo.objects.count()
+    total_tables = hide_marketplace_tables(TableInfo.objects).count()
     
     # Start with all tables
     tables = TableInfo.objects.select_related('owner').order_by('owner__restaurant_name', 'tbl_no')

@@ -24,7 +24,8 @@ def tables_for_restaurant(restaurant):
     from django.db.models import Q
     from .models import TableInfo
     return TableInfo.objects.filter(
-        Q(restaurant=restaurant) | Q(restaurant__isnull=True, owner=_restaurant_owner(restaurant))
+        Q(restaurant=restaurant) | Q(restaurant__isnull=True, owner=_restaurant_owner(restaurant)),
+        marketplace_link__isnull=True,   # EasyFix Marketplace add-on: its hidden table can't be reserved
     ).order_by('tbl_no')
 
 

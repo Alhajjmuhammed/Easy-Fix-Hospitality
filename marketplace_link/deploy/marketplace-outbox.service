@@ -1,0 +1,15 @@
+# EasyFix Marketplace add-on: send waiting webhooks (retries with backoff).
+# Paths follow deploy.sh (/var/www/restaurant, www-data). Adjust if the VPS differs.
+[Unit]
+Description=EasyFix Marketplace outbox sender (Restaurant)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/restaurant
+Environment="DJANGO_SETTINGS_MODULE=restaurant_system.production_settings"
+Environment="DJANGO_ENV=production"
+ExecStart=/var/www/restaurant/venv/bin/python manage.py marketplace_send_outbox
+TimeoutStartSec=300

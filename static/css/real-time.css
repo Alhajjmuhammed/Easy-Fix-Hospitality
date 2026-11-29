@@ -6,7 +6,7 @@
     top: 10px;
     right: 10px;
     padding: 5px 10px;
-    border-radius: 15px;
+    border-radius: 4px;
     font-size: 12px;
     font-weight: bold;
     z-index: 1000;
@@ -326,7 +326,7 @@
 
 /* Customer Order Tracking Styles */
 .customer-tracking .order-header {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: #667eea;
     color: white;
     padding: 2rem 1rem;
     border-radius: 0.5rem;

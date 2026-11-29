@@ -1,0 +1,18 @@
+<div class="mp-badge-block" data-mp-order="{{ order.pk }}">
+    <span class="mp-badge">MARKETPLACE</span>
+    <span class="mp-ref">{{ info.marketplace_order }}</span>
+    {% if not compact %}<br>{% endif %}
+    <span class="mp-meta">
+        <i class="fas fa-user"></i> {{ info.customer_name|default:"Customer" }}
+        &middot; {% if info.fulfilment == "pickup" %}<i class="fas fa-walking"></i> Pickup{% else %}<i class="fas fa-motorcycle"></i> Delivery{% endif %}
+        {% if info.collected_by == "seller" %}&middot; <strong>Pay at counter</strong>{% else %}&middot; Paid online{% endif %}
+    </span>
+    {% if info.rider_name or info.delivery_status_label %}
+    <br><span class="mp-meta mp-rider">
+        <i class="fas fa-motorcycle"></i>
+        {% if info.rider_name %}{{ info.rider_name }}{% if info.rider.plate %} ({{ info.rider.plate }}){% endif %}{% else %}Rider{% endif %}
+        {% if info.delivery_status_label %}&middot; {{ info.delivery_status_label }}{% endif %}
+    </span>
+    {% endif %}
+    {% if info.cancelled_by == "marketplace" %}<br><span class="mp-meta text-danger">Cancelled on EasyFix Marketplace</span>{% endif %}
+</div>

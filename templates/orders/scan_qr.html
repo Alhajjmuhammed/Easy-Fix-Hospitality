@@ -6,7 +6,7 @@
 {% block extra_css %}
 <style>
 .scan-hero {
-    background: linear-gradient(135deg, #fff0f6 0%, #fce4ef 100%);
+    background: #fff0f6;
     border-bottom: 1px solid #f5c6dc;
     padding: 3rem 1.5rem 2rem;
     text-align: center;
@@ -18,14 +18,14 @@
     width: 100%;
     max-width: 420px;
     margin: 0 auto;
-    border-radius: 16px;
+    border-radius: 4px;
     overflow: hidden;
     border: 3px solid #d63384;
 }
 #qr-reader video { width: 100%; }
 
 .status-box {
-    border-radius: 12px;
+    border-radius: 4px;
     padding: 1rem 1.5rem;
     margin-top: 1rem;
     font-weight: 600;
@@ -68,7 +68,8 @@
 {% block extra_js %}
 {% translate "QR code detected! Loading your table…" as t_qr_ok %}
 {% translate "That QR code doesn't look like a restaurant table code. Please scan the QR on your table." as t_qr_bad %}
-<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"
+        integrity="sha256-ZgsSQ3sddH4+aLi+BoXAjLcoFAEQrSE/FnsUtm+LHY4=" crossorigin="anonymous"></script>
 <script>
 (function () {
     const statusEl = document.getElementById('qr-status');

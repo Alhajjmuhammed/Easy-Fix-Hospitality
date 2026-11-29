@@ -41,6 +41,7 @@ from accounts.security_utils import (
     log_security_event
 )
 from .printing import auto_print_order, auto_print_new_items  # Server-side printing
+from marketplace_link.services import hide_marketplace_tables, served_block_message  # EasyFix Marketplace add-on
 
 from restaurant_system.db_utils import locked_get  # lock one row found through OR'd access filters
 from .stock import take_for_item, give_back  # dish stock never below 0 (orders/stock.py)
@@ -379,7 +380,7 @@ def select_table(request):
                     Q(restaurant__main_owner=_owner) |
                     Q(restaurant__branch_owner=_owner)
                 )
-                table = TableInfo.objects.filter(_tq).distinct().get(id=selected_table_id)
+                table = hide_marketplace_tables(TableInfo.objects.filter(_tq)).distinct().get(id=selected_table_id)
                 
                 # Store table selection regardless of availability
                 request.session['selected_table'] = table.tbl_no
@@ -430,7 +431,7 @@ def select_table(request):
             Q(restaurant__main_owner=_avail_owner) |
             Q(restaurant__branch_owner=_avail_owner)
         )
-        available_tables = TableInfo.objects.filter(_atq).distinct().order_by('tbl_no')
+        available_tables = hide_marketplace_tables(TableInfo.objects.filter(_atq)).distinct().order_by('tbl_no')
     
     # Determine base template based on user role
     if request.user.is_authenticated:
@@ -2356,6 +2357,20 @@ def update_order_status(request, order_id):
         
         if new_status not in valid_transitions.get(order.status, []):
             return JsonResponse({'success': False, 'message': 'Invalid status transition.'})
+        
+        # EasyFix Marketplace add-on: marketplace orders are served only through "Hand over" (pickup code).
+        block_message = served_block_message(order, new_status)
+        if block_message:
+            if request.content_type == 'application/json':
+                return JsonResponse({'success': False, 'message': block_message})
+            messages.error(request, block_message)
+            if request.user.is_bar_staff():
+                return redirect('orders:bar_dashboard')
+            elif request.user.is_buffet_staff():
+                return redirect('orders:buffet_dashboard')
+            elif request.user.is_service_staff():
+                return redirect('orders:service_dashboard')
+            return redirect('orders:kitchen_dashboard')
         
         # Handle cancellation reason
         if new_status == 'cancelled':
@@ -4673,6 +4688,11 @@ def cancel_order_item(request, item_id):
         # Validations
         if order.status == 'cancelled':
             return JsonResponse({'error': 'Cannot cancel item from a cancelled order'}, status=400)
+        
+        # EasyFix Marketplace add-on: the marketplace can't take partial changes.
+        if order.is_marketplace_order():
+            return JsonResponse({'error': "Marketplace orders can't be changed item by item — "
+                                          "cancel the order or call the customer."}, status=400)
         
         if order.payment_status == 'paid':
             return JsonResponse({'error': 'Cannot cancel item from a fully paid order'}, status=400)

@@ -1,5 +1,6 @@
 {% extends 'cashier_base.html' %}
 {% load i18n %}
+{% load marketplace_link %}{# EasyFix Marketplace add-on #}
 {% load static %}
 {% load restaurant_tags %}
 
@@ -85,6 +86,8 @@
 {% blocktranslate with n="{n}" asvar t_table_n %}Table {{ n }}{% endblocktranslate %}
 {% translate "Click to refresh" as t_click_refresh %}
 {% endautoescape %}
+{% mp_dashboard_assets %}{# EasyFix Marketplace add-on: hand-over dialog + new-order poll #}
+
 <script>
     // Currency symbol for JavaScript
     const CURRENCY_SYMBOL = '{% currency_symbol %}';
@@ -269,11 +272,11 @@ $(document).ready(function() {
             <div class="d-none d-md-flex justify-content-between align-items-center mb-4 desktop-header">
                 <h2 class="mb-0">
                     {% if user.is_customer_care %}
-                        � {% translate "Payment Processing" %}
+                        {% translate "Payment Processing" %}
                     {% elif user.is_owner %}
-                        💰 {% translate "Payment Management" %}
+                        {% translate "Payment Management" %}
                     {% else %}
-                        �💰 {% translate "Cashier Dashboard" %}
+                        {% translate "Cashier Dashboard" %}
                     {% endif %}
                 </h2>
                 <div class="d-flex gap-2">
@@ -389,6 +392,7 @@ $(document).ready(function() {
                                                 <strong>{{ order.order_number }}</strong>
                                                 <br>
                                                 <small class="text-muted">{{ order.created_at|date:"M d, H:i" }}</small>
+                                                {% mp_badge order %}
                                             </td>
                                             <td>
                                                 <span class="badge bg-secondary">{% if order.table_info %}{% blocktranslate with n=order.table_info.tbl_no %}Table {{ n }}{% endblocktranslate %}{% else %}{% translate order.get_order_type_display %}{% endif %}</span>
@@ -435,6 +439,7 @@ $(document).ready(function() {
                                             <td>
                                                 {% with feats=request.user.visible_features %}
                                                 <div class="btn-group-vertical btn-group-sm" role="group">
+                                                    {% mp_handover_button order %}
                                                     {% if order.status != 'cancelled' and order.balance_due > 0 %}
                                                         {% if 'process_payments' in feats %}
                                                         <button type="button" class="btn btn-success btn-sm" onclick="processPayment({{ order.id }})">
