@@ -1217,9 +1217,7 @@ def add_items_to_order(request, order_id):
 
     if user.is_customer():
         order = get_object_or_404(
-            _customer_order_qs(user).prefetch_related(
-                'order_items__product', 'payments', pending_bill_requests(),
-            ),
+            _customer_order_qs(user),   # already prefetches items, payments and pending bill requests
             id=order_id,
         )
         # Derive owner for product validation. Support both legacy (table.owner) and
