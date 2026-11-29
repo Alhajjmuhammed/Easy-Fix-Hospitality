@@ -854,6 +854,11 @@ def sync_pull(request):
         ).distinct().select_related('table_info', 'requested_by')
         pending_brs = BillRequestSerializer(br_qs, many=True).data
 
+    # Happy-hour prices for all dishes in 3 queries (was one query per dish)
+    from restaurant.promotions import apply_to_categories
+    categories = list(categories)
+    apply_to_categories(categories)
+
     return Response({
         'categories': CategorySerializer(categories, many=True, context={'request': request}).data,
         'tables': TableSerializer(tables, many=True).data,

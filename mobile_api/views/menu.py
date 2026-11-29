@@ -72,6 +72,11 @@ def menu(request):
         )
     )
 
+    # Happy-hour prices for all dishes in 3 queries (was one query per dish)
+    from restaurant.promotions import apply_to_categories
+    categories = list(categories)
+    apply_to_categories(categories)
+
     return Response({
         'categories': CategorySerializer(categories, many=True, context={'request': request}).data,
         'synced_at': timezone.now().isoformat(),
