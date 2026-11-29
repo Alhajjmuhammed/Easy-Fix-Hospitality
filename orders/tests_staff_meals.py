@@ -200,6 +200,61 @@ class RecordingTests(Base):
         self.assertTrue(self.T.is_available)
 
 
+class TableAndScreensTests(Base):
+    def test_kitchen_confirm_and_transfer_never_lock_the_table(self):
+        o = self.app_meal(self.M, {'staff_id': self.K.id}, table=self.T)
+        web = Client(); web.force_login(self.K)
+        web.post(f'/orders/confirm-order/{o.id}/')
+        o.refresh_from_db(); self.T.refresh_from_db()
+        self.assertEqual(o.status, 'confirmed')
+        self.assertTrue(self.T.is_available, 'kitchen confirm locked the table')
+        t2 = TableInfo.objects.create(restaurant=self.R, owner=self.M, tbl_no='T2')
+        r = self.api(self.M).post(f'/api/v1/orders/{o.id}/transfer/', {'target_table_id': t2.id}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        t2.refresh_from_db()
+        self.assertTrue(t2.is_available, 'transfer locked the new table')
+
+    def test_normal_order_still_locks_its_table_on_confirm(self):
+        o = self.app_meal(self.C, None, table=self.T, items=[(self.food, 1)])
+        self.T.refresh_from_db()
+        self.assertFalse(self.T.is_available)
+
+    def test_cashier_screens_and_report_list(self):
+        self.allow('cashier')
+        meal = self.app_meal(self.C, {'staff_id': self.K.id}, items=[(self.food, 1)])
+        sale = self.app_meal(self.C, None, table=self.T, items=[(self.food, 1)])
+        from cashier import views as cv
+        captured = {}
+        real = cv.render
+
+        def fake(request, template, context=None, *a, **k):
+            captured.update(context or {})
+            return real(request, template, context, *a, **k)
+        web = Client(); web.force_login(self.C)
+        with mock.patch.object(cv, 'render', fake):
+            web.get('/cashier/my-orders/')
+        mine = {o.id: o for o in captured.get('orders', [])}
+        if meal.id in mine:
+            self.assertEqual(mine[meal.id].balance_due, D('0.00'))
+        captured.clear()
+        with mock.patch.object(cv, 'render', fake):
+            web.get('/cashier/reports/')
+        listed = [o.id for o in captured.get('orders', [])]
+        self.assertIn(sale.id, listed)
+        self.assertNotIn(meal.id, listed)
+
+    def test_system_admin_cannot_flip_a_staff_meal(self):
+        o = self.app_meal(self.M, {'staff_id': self.K.id})
+        sale = self.app_meal(self.C, None, table=self.T, items=[(self.food, 1)])
+        admin = User.objects.create_user('sysadm', password=PW, role=role('administrator'), is_superuser=True, is_staff=True)
+        web = Client(); web.force_login(admin)
+        for order, status in ((o, 'paid'), (sale, 'staff_meal')):
+            web.post(f'/system-admin/update-payment-status/{order.id}/', {'payment_status': status},
+                     content_type='application/json')
+        o.refresh_from_db(); sale.refresh_from_db()
+        self.assertEqual((o.payment_status, sale.payment_status), ('staff_meal', 'unpaid'))
+
+
 class PrintingTests(Base):
     def test_one_combined_slip_without_prices_plus_station_tickets(self):
         o = self.app_meal(self.M, {'staff_id': self.K.id, 'approved_by': 'Boss'}, table=self.T)

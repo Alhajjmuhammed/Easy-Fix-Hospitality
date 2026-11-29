@@ -1041,8 +1041,9 @@ def transfer_table(request, order_id):
         if not still_active:
             old_table.is_available = True
             old_table.save(update_fields=['is_available'])
-        target_table.is_available = False
-        target_table.save(update_fields=['is_available'])
+        if order.is_table_occupying():                 # a staff meal never holds a table
+            target_table.is_available = False
+            target_table.save(update_fields=['is_available'])
         from orders.models import BillRequest
         BillRequest.objects.filter(table_info=old_table, status='pending').update(table_info=target_table)
         # --- transaction commits here ---

@@ -220,7 +220,7 @@ export default function CashierReportsScreen({ mode = 'cashier' }) {
 
   const pendingOrders  = offlineOrders.filter((o) => !o._is_sync_error);
   const errorOrders    = offlineOrders.filter((o) => o._is_sync_error);
-  const offlineTotal   = pendingOrders.reduce((s, o) => s + (o.total_amount || 0), 0);
+  const offlineTotal   = pendingOrders.filter((o) => !o.is_staff_meal).reduce((s, o) => s + (o.total_amount || 0), 0);  // staff meals are not sales
 
   return (
     <View style={{ flex: 1 }}>

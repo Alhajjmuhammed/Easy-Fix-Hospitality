@@ -437,6 +437,10 @@ export async function printReceipt({
   decimals       = 2,
   copy           = false,   // true = printed again from Receipts: marked "REPRINT - COPY"
 } = {}) {
+  // A staff meal has no bill: "Print Bill" prints its slip (all items, no prices)
+  if (order?.is_staff_meal && !payment) {
+    return printOrderTicket(order, restaurantName, null, staffName);
+  }
   // Ensure persisted settings are applied before reading mode/device (cold-start race guard)
   await settingsReadyPromise;
   const { mode } = usePrinterStore.getState();

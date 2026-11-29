@@ -157,6 +157,8 @@ def cashier_dashboard(request):
         total_paid = sum(p.amount for p in order.payments.all() if not p.is_voided) or Decimal('0.00')
         order.total_paid = total_paid
         order.balance_due = order.total_amount - total_paid
+        if order.payment_status == 'staff_meal':      # never paid: nothing is owed
+            order.balance_due = Decimal('0.00')
         order.is_fully_paid = order.balance_due <= Decimal('0.00')
     
     context = {
@@ -260,6 +262,8 @@ def my_orders(request):
         total_paid = sum(p.amount for p in order.payments.all() if not p.is_voided) or Decimal('0.00')
         order.total_paid = total_paid
         order.balance_due = order.total_amount - total_paid
+        if order.payment_status == 'staff_meal':      # never paid: nothing is owed
+            order.balance_due = Decimal('0.00')
         order.is_fully_paid = order.balance_due <= Decimal('0.00')
     
     waste_products = Product.objects.filter(
@@ -722,9 +726,10 @@ def transfer_table(request, order_id):
         old_table.is_available = True
         old_table.save(update_fields=['is_available'])
 
-    # Mark new table as occupied
-    target_table.is_available = False
-    target_table.save(update_fields=['is_available'])
+    # Mark new table as occupied (a staff meal never holds a table)
+    if order.is_table_occupying():
+        target_table.is_available = False
+        target_table.save(update_fields=['is_available'])
 
     # Transfer any pending bill requests that were tied to the old table
     from orders.models import BillRequest
@@ -1147,7 +1152,7 @@ def cashier_reports(request):
     orders = apply_sales_channel(orders, sales_channel)
     
     # Apply category/subcategory/station filters using IDs approach
-    order_ids = list(orders.values_list('id', flat=True))
+    order_ids = list(orders.exclude(payment_status='staff_meal').values_list('id', flat=True))  # staff meals: own report
     
     if category_id != 'all':
         filtered_items = OrderItem.objects.filter(

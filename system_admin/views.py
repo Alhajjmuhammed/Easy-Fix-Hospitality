@@ -2708,11 +2708,14 @@ def update_payment_status(request, order_id):
                 return JsonResponse({'success': False, 'message': 'Payment status is required'})
             
             # Validate payment status
-            valid_statuses = [choice[0] for choice in Order.PAYMENT_STATUS_CHOICES]
+            valid_statuses = [c[0] for c in Order.PAYMENT_STATUS_CHOICES if c[0] != 'staff_meal']
             if payment_status not in valid_statuses:
                 return JsonResponse({'success': False, 'message': 'Invalid payment status'})
             
             order = get_object_or_404(Order, id=order_id)
+            if order.payment_status == 'staff_meal':
+                # A staff meal is never paid: it cannot be turned into a sale (or back) here
+                return JsonResponse({'success': False, 'message': 'This is a staff meal: its payment status cannot be changed.'})
             
             # Validate payment amount if provided
             if payment_amount is not None:

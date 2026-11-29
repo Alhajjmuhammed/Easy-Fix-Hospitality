@@ -544,7 +544,7 @@ export default function CashierMyOrdersScreen({ navigation }) {
           const nextStatus    = STATUS_NEXT[order.status];
           const showAssign    = isDelivery && order.status === 'ready';
           const effectiveNext = showAssign ? null : nextStatus;
-          const isPaid        = order.payment_status === 'paid';
+          const isPaid        = order.payment_status === 'paid' || order.payment_status === 'staff_meal';  // staff meal: never paid
           const hasPay        = order.balance_due > 0 || (!isPaid && order.status !== 'cancelled');
           const hasPayment    = order.payments && order.payments.length > 0;
           const orderId       = order._is_offline_pending ? `offline_${order.offline_id}` : order.id;

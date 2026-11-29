@@ -2213,7 +2213,7 @@ def confirm_order(request, order_id):
         order.save(update_fields=['status', 'confirmed_by', 'confirmed_at'])
 
         # Mark table as occupied when order is confirmed (delivery/pickup have no table)
-        if order.table_info:
+        if order.table_info and not order.is_staff_meal:   # a staff meal never holds the table
             order.table_info.is_available = False
             order.table_info.save(update_fields=['is_available'])
             table_msg = f' Table {order.table_info.tbl_no} is now occupied.'
