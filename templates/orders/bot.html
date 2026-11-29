@@ -218,6 +218,10 @@
             font-weight: bold;
             margin-top: 5px;
         }
+    
+        /* Black only on the ticket itself (the buttons above it are never printed) */
+        .bot-container, .bot-container * { color: #000 !important; }
+        .bot-container * { background: transparent !important; box-shadow: none !important; }
     </style>
 </head>
 <body>

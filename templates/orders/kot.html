@@ -225,6 +225,10 @@
             font-size: 16px;
             border-radius: 3px;
         }
+    
+        /* Black only on the ticket itself (the buttons above it are never printed) */
+        .kot-container, .kot-container * { color: #000 !important; }
+        .kot-container * { background: transparent !important; box-shadow: none !important; }
     </style>
 </head>
 <body>
