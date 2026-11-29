@@ -1,0 +1,7 @@
+<button type="button" class="btn btn-success btn-{{ size }} mp-handover-btn"
+        data-mp-order="{{ order.pk }}" data-mp-number="{{ info.marketplace_order }}"
+        data-mp-customer="{{ info.customer_name }}" data-mp-fulfilment="{{ info.get_fulfilment_display }}"
+        data-mp-rider="{{ info.rider_name }}"
+        data-mp-url="{% url 'marketplace_link:handover' order.pk %}">
+    <i class="fas fa-hand-holding"></i> Hand over
+</button>

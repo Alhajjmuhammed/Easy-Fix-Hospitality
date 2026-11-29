@@ -17,7 +17,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        background: linear-gradient(135deg, #fdf0f5 0%, #fce4ef 50%, #f8d0e6 100%);
+        background: #fdf0f5;
         padding: 2rem 1rem;
     }
 
@@ -26,7 +26,7 @@
         width: 100%;
         max-width: 900px;
         min-height: 520px;
-        border-radius: 24px;
+        border-radius: 4px;
         overflow: hidden;
         box-shadow: 0 25px 60px rgba(0,0,0,0.4);
         border: none;
@@ -35,7 +35,7 @@
     /* ── Left decorative panel ── */
     .login-brand-panel {
         flex: 1;
-        background: linear-gradient(160deg, #d63384 0%, #b02a6a 60%, #8a1a4e 100%);
+        background: #d63384;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -160,7 +160,7 @@
     .input-icon-wrap input {
         padding-left: 2.6rem !important;
         height: 52px;
-        border-radius: 12px !important;
+        border-radius: 4px!important;
         border: 1.5px solid #e0e0e0 !important;
         font-size: 0.95rem;
         transition: border-color 0.2s, box-shadow 0.2s;
@@ -203,10 +203,10 @@
     /* Sign in button */
     .btn-signin {
         height: 52px;
-        border-radius: 12px;
+        border-radius: 4px;
         font-size: 1rem;
         font-weight: 700;
-        background: linear-gradient(135deg, #d63384, #9b1d5a);
+        background: #d63384;
         border: none;
         letter-spacing: 0.03em;
         transition: transform 0.15s, box-shadow 0.15s;
@@ -216,14 +216,14 @@
     .btn-signin:hover {
         transform: translateY(-1px);
         box-shadow: 0 6px 22px rgba(214, 51, 132, 0.45);
-        background: linear-gradient(135deg, #e04090, #b02a6a);
+        background: #e04090;
     }
 
     .btn-signin:active { transform: translateY(0); }
 
     /* Error alert */
     .login-alert {
-        border-radius: 10px;
+        border-radius: 4px;
         font-size: 0.88rem;
         padding: 0.65rem 1rem;
         margin-bottom: 1.25rem;
@@ -247,7 +247,7 @@
     /* Responsive: stack on mobile */
     @media (max-width: 640px) {
         .login-brand-panel { display: none; }
-        .login-form-panel { padding: 2.5rem 1.75rem; border-radius: 24px; }
+        .login-form-panel { padding: 2.5rem 1.75rem; border-radius: 4px; }
         .login-card { max-width: 420px; }
     }
 </style>

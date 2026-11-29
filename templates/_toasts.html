@@ -1,0 +1,3 @@
+{% load static %}{# Messages show as toasts (static/js/easyfix-toast.js), not as boxes in the page. #}
+<div id="ef-messages" hidden>{% for message in messages %}<div data-type="{{ message.tags }}">{{ message }}</div>{% endfor %}</div>
+<script src="{% static 'js/easyfix-toast.js' %}?v=1"></script>

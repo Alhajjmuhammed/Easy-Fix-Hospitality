@@ -1,0 +1,113 @@
+{# EasyFix Marketplace add-on: hand-over dialog + light poll (only rendered when the add-on is on). #}
+<style>
+    .mp-badge { display:inline-block; background:#0b5ed7; color:#fff; font-weight:700; font-size:.68rem;
+                letter-spacing:.04em; padding:2px 6px; border-radius:0; }
+    .mp-ref { font-weight:600; font-size:.75rem; margin-left:4px; }
+    .mp-meta { font-size:.75rem; color:#495057; }
+    .mp-rider { color:#0b5ed7; }
+    .mp-badge-block { margin-top:4px; line-height:1.35; }
+    #mpHandoverModal .modal-content { border-radius:0; }
+    #mpHandoverModal .mp-code { font-size:2rem; letter-spacing:.5em; text-align:center; font-weight:700; border-radius:0; }
+</style>
+<div class="modal fade" id="mpHandoverModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <form class="modal-content" id="mpHandoverForm" autocomplete="off">
+            {% csrf_token %}
+            <div class="modal-header py-2">
+                <h6 class="modal-title"><span class="mp-badge">MARKETPLACE</span> Hand over <span id="mpHandoverNumber"></span></h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small mb-2" id="mpHandoverWho"></p>
+                <label for="mpHandoverCode" class="form-label small fw-bold">Pickup code shown by the rider / customer</label>
+                <input type="text" inputmode="numeric" maxlength="8" class="form-control mp-code" id="mpHandoverCode" name="code" required>
+                <div class="small text-danger mt-2" id="mpHandoverError" style="display:none;"></div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-success btn-sm" id="mpHandoverSubmit"><i class="fas fa-check"></i> Confirm hand over</button>
+            </div>
+        </form>
+    </div>
+</div>
+<script>
+(function () {
+    var modalEl = document.getElementById('mpHandoverModal');
+    if (!modalEl || !window.bootstrap) { return; }
+    var modal = new bootstrap.Modal(modalEl), url = null;
+    var codeInput = document.getElementById('mpHandoverCode');
+    var errorBox = document.getElementById('mpHandoverError');
+
+    document.addEventListener('click', function (e) {
+        var btn = e.target.closest('.mp-handover-btn');
+        if (!btn) { return; }
+        e.preventDefault();
+        url = btn.getAttribute('data-mp-url');
+        document.getElementById('mpHandoverNumber').textContent = btn.getAttribute('data-mp-number');
+        var who = btn.getAttribute('data-mp-fulfilment') + ' for ' + (btn.getAttribute('data-mp-customer') || 'the customer');
+        if (btn.getAttribute('data-mp-rider')) { who += ' - rider ' + btn.getAttribute('data-mp-rider'); }
+        document.getElementById('mpHandoverWho').textContent = who;
+        codeInput.value = '';
+        errorBox.style.display = 'none';
+        modal.show();
+        setTimeout(function () { codeInput.focus(); }, 300);
+    });
+
+    document.getElementById('mpHandoverForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var submit = document.getElementById('mpHandoverSubmit');
+        submit.disabled = true;
+        fetch(url, {method: 'POST', body: new FormData(this), credentials: 'same-origin',
+                    headers: {'X-Requested-With': 'XMLHttpRequest'}})
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                submit.disabled = false;
+                if (data.success) { modal.hide(); window.location.reload(); return; }
+                errorBox.textContent = data.message || 'Could not hand over.';
+                errorBox.style.display = 'block';
+                codeInput.select();
+            })
+            .catch(function () {
+                submit.disabled = false;
+                errorBox.textContent = 'Network error, please try again.';
+                errorBox.style.display = 'block';
+            });
+    });
+
+    // Light poll: a new marketplace order plays a sound and refreshes the screen;
+    // rider news / cancellations just refresh it. Never while a dialog is open.
+    var version = null, latest = 0, pollUrl = '{% url "marketplace_link:poll" %}';
+    function beep() {
+        try {
+            var ctx = new (window.AudioContext || window.webkitAudioContext)();
+            [0, 0.25, 0.5].forEach(function (t) {
+                var o = ctx.createOscillator(), g = ctx.createGain();
+                o.type = 'sine'; o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+                g.gain.setValueAtTime(0.25, ctx.currentTime + t);
+                o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.18);
+            });
+        } catch (err) { /* browsers allow sound only after the page was clicked once */ }
+    }
+    function poll() {
+        fetch(pollUrl, {credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}})
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+                if (!data || !data.enabled) { return; }
+                if (document.querySelector('.modal.show')) { return; }
+                if (version !== null && data.version !== version) {
+                    if (data.latest > latest) {
+                        beep();
+                        setTimeout(function () { window.location.reload(); }, 1500);
+                    } else {
+                        window.location.reload();
+                    }
+                }
+                version = data.version;
+                latest = data.latest;
+            })
+            .catch(function () {});
+    }
+    poll();
+    setInterval(poll, 10000);
+})();
+</script>

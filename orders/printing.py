@@ -277,6 +277,13 @@ def create_print_job(restaurant, job_type, content, order=None, payment=None, pr
     from django.db import transaction
     from .models_printjob import PrintJob
 
+    # marketplace_link add-on: tickets of marketplace orders say MARKETPLACE + its number + customer.
+    try:
+        from marketplace_link.printing import add_marketplace_header
+        content = add_marketplace_header(content, order if order is not None else getattr(payment, 'order', None))
+    except Exception as mp_error:  # never stop printing over this
+        logger.warning(f"Marketplace ticket header skipped: {mp_error}")
+
     # Own savepoint: if this insert fails, only the print job is lost — never the payment or
     # order being saved around it (callers catch the error and carry on)
     with transaction.atomic():
@@ -2627,6 +2634,7 @@ def _generate_receipt_content(payment):
         'digital': 'Digital / Mobile',
         'voucher': 'Voucher',
         'loyalty': 'Loyalty points',
+        'marketplace': 'EasyFix Marketplace',  # marketplace_link add-on
     }
     all_payments = list(order.payments.filter(is_voided=False).order_by('id'))
     if len(all_payments) == 1:

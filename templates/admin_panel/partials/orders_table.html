@@ -1,4 +1,6 @@
 {% load i18n restaurant_tags %}
+{% load restaurant_tags %}
+{% load marketplace_link %}{# EasyFix Marketplace add-on #}
 {% if orders %}
 <div class="modern-table">
     <div class="table-responsive">
@@ -27,7 +29,7 @@
                     </td>
                     <td>{{ forloop.counter0|add:orders.start_index }}</td>
                     <td>
-                        <strong>#{{ order.order_number }}</strong>
+                        <strong>#{{ order.order_number }}</strong>{% mp_badge order %}
                     </td>
                     <td>
                         <span class="badge bg-secondary" style="font-size: 0.7rem;">{% if order.table_info %}{{ order.table_info.tbl_no }}{% else %}{% translate order.get_order_type_display %}{% endif %}</span>
@@ -92,12 +94,15 @@
                                 <i class="fas fa-check-circle"></i>
                             </button>
                             {% elif order.status == 'ready' %}
+                            {% if order|mp_is_marketplace %}{% mp_handover_button order %}{% else %}
                             <button type="button" class="btn btn-sm btn-outline-success update-status-btn" 
                                     data-order-id="{{ order.id }}" data-status="served" title="{% translate "Mark as Served" %}">
                                 <i class="fas fa-truck"></i>
                             </button>
                             {% endif %}
-
+                            {% endif %}
+                            
+                            <!-- Delete Button - Available for all orders -->
                             <button type="button" class="btn btn-sm btn-outline-danger delete-order-btn" 
                                     data-order-id="{{ order.id }}" data-order-number="{{ order.order_number }}" title="{% translate "Delete Order" %}">
                                 <i class="fas fa-trash"></i>

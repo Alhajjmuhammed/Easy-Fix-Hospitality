@@ -98,12 +98,18 @@ class Order(models.Model):
     def get_total_products(self):
         return sum(item.quantity for item in self.order_items.all())
     
+    def is_marketplace_order(self):
+        """marketplace_link add-on: True for orders that came from EasyFix Marketplace."""
+        return hasattr(self, 'marketplace_order')
+    
     def get_subtotal(self):
         """Get subtotal before tax and discounts"""
         return sum(item.get_subtotal() for item in self.order_items.all())
     
     def get_total_discount(self):
         """Calculate total discount amount from promotional items"""
+        if self.is_marketplace_order():
+            return Decimal('0.00')  # marketplace_link: prices are final
         total_discount = Decimal('0.00')
         for item in self.order_items.all():
             if not hasattr(item.product, 'get_active_promotion'):

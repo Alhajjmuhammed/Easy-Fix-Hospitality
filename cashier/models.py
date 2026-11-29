@@ -12,6 +12,7 @@ class Payment(models.Model):
         ('digital', 'Digital Payment'),
         ('voucher', 'Voucher'),
         ('loyalty', 'Loyalty points'),
+        ('marketplace', 'EasyFix Marketplace'),  # marketplace_link add-on: paid online via EasyFix
     ]
     
     order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name='payments')  # PROTECT: never lose payment history

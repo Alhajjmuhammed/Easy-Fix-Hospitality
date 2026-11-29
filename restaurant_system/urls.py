@@ -72,6 +72,7 @@ urlpatterns = [
     path('restaurant/', include('restaurant.urls')),
     path('api/v1/', include('mobile_api.urls')),  # Mobile REST API
     path('admin-panel/attendance/', include(('attendance.urls', 'attendance'), namespace='attendance')),
+    path('marketplace-link/', include('marketplace_link.urls')),  # EasyFix Marketplace add-on
 ]
 
 if settings.DEBUG:

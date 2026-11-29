@@ -184,6 +184,10 @@ from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, 
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch
 from io import BytesIO
+# EasyFix Marketplace add-on: 'Sales channel' filter + payment-method breakdown
+from marketplace_link.reporting import (
+    CHANNEL_CHOICES, CHANNEL_LABELS, apply_sales_channel, get_channel, payment_breakdown,
+)
 
 @login_required
 def dashboard(request):
@@ -283,6 +287,10 @@ def dashboard(request):
 
     # Cancelled / refused / spoilt orders are not sales
     orders = orders.exclude(status__in=NOT_SOLD)
+
+    # EasyFix Marketplace add-on: Sales channel filter (All / In-store / Marketplace)
+    sales_channel = get_channel(request)
+    orders = apply_sales_channel(orders, sales_channel)
     
     # Apply period filter using timezone-aware datetime boundaries.
     # PostgreSQL extracts __date in UTC; orders placed between midnight-3am local (UTC+3)
@@ -415,7 +423,8 @@ def dashboard(request):
 
     # Get tax rate for display (must come before any tax calculation)
     tax_rate_percentage = 0
-    first_order = orders.first()
+    # Marketplace orders have tax included (rate 0): take the rate from an in-store order.
+    first_order = orders.filter(marketplace_order__isnull=True).first() or orders.first()
     if first_order:
         tax_rate_percentage = first_order.tax_rate
     elif target_restaurant and hasattr(target_restaurant, 'tax_rate'):
@@ -774,6 +783,8 @@ def dashboard(request):
         'from_date': from_date,  # Default date values for template
         'to_date': to_date,
         'today': today_str,  # Today's date for reference
+        'sales_channel': sales_channel,  # EasyFix Marketplace add-on
+        'sales_channel_choices': CHANNEL_CHOICES,
         **restaurant_context,  # Include restaurant context for filters
     }
     
@@ -870,6 +881,10 @@ def export_csv(request):
 
     # Cancelled / refused / spoilt orders are not sales
     orders = orders.exclude(status__in=NOT_SOLD)
+
+    # EasyFix Marketplace add-on: Sales channel filter (All / In-store / Marketplace)
+    sales_channel = get_channel(request)
+    orders = apply_sales_channel(orders, sales_channel)
     
     # Apply period filter using timezone-aware datetime boundaries.
     # PostgreSQL extracts __date in UTC; orders placed between midnight-3am local (UTC+3)
@@ -1060,6 +1075,7 @@ def export_csv(request):
     writer.writerow(['Period:', period_desc])
     writer.writerow(['Payment Status Filter:', payment_status.title()])
     writer.writerow(['Payment Method Filter:', payment_method.title() if payment_method != 'all' else 'All'])
+    writer.writerow(['Sales Channel:', CHANNEL_LABELS[sales_channel]])  # EasyFix Marketplace add-on
     writer.writerow(['Station Filter:', station_filter.title()])
     if staff_filter != 'all':
         try:
@@ -1122,7 +1138,7 @@ def export_csv(request):
     writer.writerow(['Unpaid Orders:', f'{unpaid_orders_count:,}', f'{currency_symbol}{unpaid_revenue:,.2f}'])
     writer.writerow(['Partial Payments:', f'{partial_orders_count:,}', f'{currency_symbol}{partial_revenue:,.2f}'])
     writer.writerow([])  # Empty row
-    
+
     # Payment method breakdown
     from cashier.models import Payment as _CsvPaymentModel
     from django.db.models import Sum as _CsvSum, Count as _CsvCount
@@ -1132,7 +1148,7 @@ def export_csv(request):
     writer.writerow(['PAYMENT METHOD BREAKDOWN'])
     writer.writerow(['Method', 'Transactions', 'Total Amount'])
     # Every method present (older 'mobile' payments too), so the rows add up to the money collected
-    _csv_labels = {'loyalty': 'Loyalty points', 'mobile': 'Mobile money'}
+    _csv_labels = {'loyalty': 'Loyalty points', 'mobile': 'Mobile money', 'marketplace': 'EasyFix Marketplace'}
     _csv_order = ['cash', 'card', 'digital', 'voucher', 'loyalty', 'mobile']
     for _method in _csv_order + sorted(m for m in _csv_method_map if m not in _csv_order):
         _row = _csv_method_map.get(_method, {})
@@ -1305,7 +1321,9 @@ def export_csv(request):
         paid_by_names = []
         if hasattr(order, 'payments'):
             for payment in order.payments.all():
-                if not payment.is_voided and payment.processed_by:
+                if not payment.is_voided and payment.payment_method == 'marketplace':
+                    paid_by_names.append('EasyFix Marketplace')  # EasyFix Marketplace add-on
+                elif not payment.is_voided and payment.processed_by:
                     _pb_role = payment.processed_by.role.get_name_display() if payment.processed_by.role_id else 'Unknown'
                     paid_by_names.append(f"{payment.processed_by.first_name} {payment.processed_by.last_name} ({_pb_role})")
         paid_by_name = ', '.join(paid_by_names) if paid_by_names else '-'
@@ -1434,6 +1452,10 @@ def export_pdf(request):
 
     # Cancelled / refused / spoilt orders are not sales
     orders = orders.exclude(status__in=NOT_SOLD)
+
+    # EasyFix Marketplace add-on: Sales channel filter (All / In-store / Marketplace)
+    sales_channel = get_channel(request)
+    orders = apply_sales_channel(orders, sales_channel)
     
     # Apply period filter using timezone-aware datetime boundaries.
     # PostgreSQL extracts __date in UTC; orders placed between midnight-3am local (UTC+3)
@@ -1654,6 +1676,7 @@ def export_pdf(request):
         ['Period:', period_desc],
         ['Payment Status Filter:', payment_status.title()],
         ['Payment Method Filter:', payment_method.title() if payment_method != 'all' else 'All'],
+        ['Sales Channel:', CHANNEL_LABELS[sales_channel]],  # EasyFix Marketplace add-on
         ['Station Filter:', station_filter.title()],
     ]
     
@@ -1767,6 +1790,21 @@ def export_pdf(request):
     ]))
     
     elements.append(payment_table)
+    elements.append(Spacer(1, 15))
+
+    # Payment method breakdown (EasyFix Marketplace add-on)
+    method_rows = [[f"{_pm['label']}:", f"{_pm['count']:,}", f"{currency_symbol}{_pm['total']:,.2f}"]
+                   for _pm in payment_breakdown(orders)]
+    if method_rows:
+        elements.append(Paragraph("PAYMENT METHODS", heading_style))
+        method_table = Table(method_rows, colWidths=[2*inch, 1*inch, 2*inch])
+        method_table.setStyle(TableStyle([
+            ('ALIGN', (1, 0), (2, -1), 'RIGHT'),
+            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, -1), 11),
+            ('GRID', (0, 0), (-1, -1), 1, colors.black)
+        ]))
+        elements.append(method_table)
     elements.append(Spacer(1, 30))
     
     # Branch Performance Analysis (only for PRO plans with multiple locations when viewing all)
@@ -1943,6 +1981,9 @@ def export_pdf(request):
         paid_by_name = '-'
         if hasattr(order, 'payments'):
             for payment in order.payments.all():
+                if not payment.is_voided and payment.payment_method == 'marketplace':
+                    paid_by_name = 'EasyFix Mkt'  # EasyFix Marketplace add-on (column shows 12 chars)
+                    break
                 if not payment.is_voided and payment.processed_by:
                     paid_by_name = f"{payment.processed_by.first_name} {payment.processed_by.last_name}"
                     break  # Just show first one for PDF space

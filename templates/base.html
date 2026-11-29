@@ -101,7 +101,7 @@
         .btn-primary {
             background-color: var(--primary-color);
             border-color: var(--primary-color);
-            border-radius: 8px;
+            border-radius: 4px;
         }
         .btn-primary:hover {
             background-color: #b02a5b;
@@ -110,14 +110,14 @@
         .btn-outline-primary {
             color: var(--primary-color);
             border-color: var(--primary-color);
-            border-radius: 8px;
+            border-radius: 4px;
         }
         .btn-outline-primary:hover {
             background-color: var(--primary-color);
             border-color: var(--primary-color);
         }
         .card {
-            border-radius: 10px;
+            border-radius: 4px;
             box-shadow: 0 1px 6px rgba(0,0,0,0.07);
         }
         .form-control:focus, .form-select:focus {
@@ -126,7 +126,7 @@
         }
         /* Consistent table headers */
         .table thead th {
-            background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%);
+            background: #2c3e50;
             color: #fff;
             font-size: 0.82rem;
             font-weight: 600;
@@ -211,8 +211,9 @@
             .replace(/`/g, '&#96;');
     }
     </script>
+{% load static %}<link rel="stylesheet" href="{% static 'css/easyfix-theme.css' %}?v=3">{# EasyFix flat theme: loads last #}
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
     <!-- Navigation -->
     <nav class="navbar navbar-expand-lg navbar-light bg-light shadow-sm">
         <div class="container">
@@ -455,17 +456,7 @@
         </div>
     </nav>
 
-    <!-- Messages -->
-    {% if messages %}
-        <div class="container mt-3">
-            {% for message in messages %}
-                <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
-                    {{ message }}
-                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                </div>
-            {% endfor %}
-        </div>
-    {% endif %}
+    {% include '_toasts.html' %}
 
     <!-- Main Content -->
     <main class="container my-4">

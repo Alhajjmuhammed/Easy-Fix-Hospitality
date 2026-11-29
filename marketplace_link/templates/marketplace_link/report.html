@@ -1,0 +1,142 @@
+{% extends 'admin_panel/base.html' %}
+{% load restaurant_tags %}
+
+{% block title %}Marketplace report - {{ restaurant.name }}{% endblock %}
+{% block page_title %}Marketplace report{% endblock %}
+{% block page_description %}EasyFix Marketplace orders, sales and payouts{% endblock %}
+
+{% block extra_css %}
+<style>
+    .mp-panel { border: 1px solid #dee2e6; background: #fff; margin-bottom: 16px; }
+    .mp-panel > .mp-head { background: #2c3e50; color: #fff; padding: 8px 14px; font-weight: 600; font-size: .9rem;
+                           display: flex; justify-content: space-between; align-items: center; }
+    .mp-panel > .mp-body { padding: 12px 14px; }
+    .mp-panel .form-control, .mp-panel .form-select, .mp-panel .btn, .mp-filter .form-control, .mp-filter .btn, .mp-filter .form-select { border-radius: 0; }
+    .mp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .mp-tile { border: 1px solid #dee2e6; border-left: 4px solid #1abc9c; background: #fff; padding: 10px 12px; }
+    .mp-tile .v { font-size: 1.35rem; font-weight: 700; color: #2c3e50; }
+    .mp-tile .l { font-size: .75rem; color: #6c757d; text-transform: uppercase; letter-spacing: .03em; }
+    .mp-table { font-size: .85rem; margin: 0; }
+    .mp-table th { background: #f4f6f8; font-weight: 600; }
+    .mp-hint { font-size: .8rem; color: #6c757d; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3">
+    <form method="get" class="mp-filter d-flex flex-wrap gap-2 align-items-end mb-3">
+        {% if restaurants|length > 1 %}
+        <div>
+            <label class="form-label small fw-bold mb-0">Restaurant</label>
+            <select name="restaurant" class="form-select form-select-sm">
+                {% for r in restaurants %}<option value="{{ r.pk }}" {% if r.pk == restaurant.pk %}selected{% endif %}>{{ r.name }}</option>{% endfor %}
+            </select>
+        </div>
+        {% else %}<input type="hidden" name="restaurant" value="{{ restaurant.pk }}">{% endif %}
+        <div>
+            <label class="form-label small fw-bold mb-0">From</label>
+            <input type="date" name="from" value="{{ start|date:'Y-m-d' }}" class="form-control form-control-sm">
+        </div>
+        <div>
+            <label class="form-label small fw-bold mb-0">To</label>
+            <input type="date" name="to" value="{{ end|date:'Y-m-d' }}" class="form-control form-control-sm">
+        </div>
+        <button class="btn btn-sm btn-dark"><i class="fas fa-filter"></i> Show</button>
+        {% if report %}
+        <a class="btn btn-sm btn-success" href="?restaurant={{ restaurant.pk }}&from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}&export=xlsx"><i class="fas fa-file-excel"></i> Excel</a>
+        <a class="btn btn-sm btn-outline-success" href="?restaurant={{ restaurant.pk }}&from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}&export=csv"><i class="fas fa-file-csv"></i> CSV</a>
+        {% endif %}
+        <a class="btn btn-sm btn-outline-dark ms-auto" href="{% url 'marketplace_link:settings' %}?restaurant={{ restaurant.pk }}"><i class="fas fa-cog"></i> Marketplace settings</a>
+    </form>
+
+    {% if not report %}
+    <div class="alert alert-info" style="border-radius:0">EasyFix Marketplace is not set up for {{ restaurant.name }} yet. Open <a href="{% url 'marketplace_link:settings' %}?restaurant={{ restaurant.pk }}">Marketplace settings</a> to switch it on.</div>
+    {% else %}
+    <div class="mp-tiles">
+        <div class="mp-tile"><div class="v">{{ report.orders }}</div><div class="l">Orders received</div></div>
+        <div class="mp-tile"><div class="v">{% currency_symbol %}{{ report.sales|floatformat:2 }}</div><div class="l">Marketplace sales</div></div>
+        <div class="mp-tile"><div class="v">{{ report.share }}%</div><div class="l">Share of all sales</div></div>
+        <div class="mp-tile"><div class="v">{{ report.accepted }}</div><div class="l">Accepted</div></div>
+        <div class="mp-tile" style="border-left-color:#e74c3c"><div class="v">{{ report.rejected }}</div><div class="l">Rejected by you</div></div>
+        <div class="mp-tile" style="border-left-color:#f39c12"><div class="v">{{ report.cancelled }}</div><div class="l">Cancelled by customer / EasyFix</div></div>
+        <div class="mp-tile"><div class="v">{% if report.avg_accept is not None %}{{ report.avg_accept }} min{% else %}-{% endif %}</div><div class="l">Average time to accept</div></div>
+        <div class="mp-tile"><div class="v">{% if report.avg_ready is not None %}{{ report.avg_ready }} min{% else %}-{% endif %}</div><div class="l">Average time to ready</div></div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-7">
+            <div class="mp-panel">
+                <div class="mp-head"><span><i class="fas fa-calendar-day"></i> Day by day</span><span class="small">{{ report.delivery }} delivery &middot; {{ report.pickup }} pickup</span></div>
+                <div class="mp-body p-0">
+                    <table class="table table-sm mp-table">
+                        <thead><tr><th>Date</th><th class="text-end">Orders</th><th class="text-end">Sales</th><th class="text-end">Rejected</th><th class="text-end">Cancelled</th></tr></thead>
+                        <tbody>
+                        {% for d in report.daily %}
+                        <tr><td>{{ d.date|date:"D d M" }}</td><td class="text-end">{{ d.orders }}</td><td class="text-end">{% currency_symbol %}{{ d.sales|floatformat:2 }}</td><td class="text-end">{{ d.rejected }}</td><td class="text-end">{{ d.cancelled }}</td></tr>
+                        {% empty %}
+                        <tr><td colspan="5" class="text-center text-muted py-3">No marketplace orders in this period.</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-5">
+            <div class="mp-panel">
+                <div class="mp-head"><span><i class="fas fa-trophy"></i> Best sellers</span></div>
+                <div class="mp-body p-0">
+                    <table class="table table-sm mp-table">
+                        <thead><tr><th>Product</th><th class="text-end">Qty</th><th class="text-end">Sales</th></tr></thead>
+                        <tbody>
+                        {% for b in report.best_sellers %}
+                        <tr><td>{{ b.product__name }}</td><td class="text-end">{{ b.qty }}</td><td class="text-end">{% currency_symbol %}{{ b.revenue|floatformat:2 }}</td></tr>
+                        {% empty %}
+                        <tr><td colspan="3" class="text-center text-muted py-3">No sales yet.</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="mp-panel">
+        <div class="mp-head"><span><i class="fas fa-wallet"></i> Money from EasyFix</span>{% if money %}<span class="small">{{ money.currency }}</span>{% endif %}</div>
+        <div class="mp-body">
+            {% if money %}
+            <div class="mp-tiles mb-2">
+                <div class="mp-tile"><div class="v">{{ money.totals.sales }}</div><div class="l">Sales (EasyFix)</div></div>
+                <div class="mp-tile" style="border-left-color:#e74c3c"><div class="v">{{ money.totals.commission }}</div><div class="l">Commission</div></div>
+                <div class="mp-tile"><div class="v">{{ money.totals.net }}</div><div class="l">Your net</div></div>
+                <div class="mp-tile" style="border-left-color:#2c3e50"><div class="v">{{ money.balance_due }}</div><div class="l">EasyFix owes you now</div></div>
+            </div>
+            <div class="row">
+                <div class="col-lg-7">
+                    <table class="table table-sm mp-table">
+                        <thead><tr><th>Date</th><th class="text-end">Orders</th><th class="text-end">Sales</th><th class="text-end">Commission</th><th class="text-end">Net</th></tr></thead>
+                        <tbody>
+                        {% for d in money.days %}
+                        <tr><td>{{ d.date }}</td><td class="text-end">{{ d.orders }}</td><td class="text-end">{{ d.sales }}</td><td class="text-end">{{ d.commission }}</td><td class="text-end">{{ d.net }}</td></tr>
+                        {% empty %}<tr><td colspan="5" class="text-muted text-center">No marketplace sales in this period.</td></tr>{% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="col-lg-5">
+                    <table class="table table-sm mp-table">
+                        <thead><tr><th>Payout date</th><th class="text-end">Amount</th><th>Reference</th></tr></thead>
+                        <tbody>
+                        {% for p in money.payouts %}<tr><td>{{ p.date }}</td><td class="text-end">{{ p.amount }}</td><td>{{ p.reference }}</td></tr>
+                        {% empty %}<tr><td colspan="3" class="text-muted text-center">No payouts in this period.</td></tr>{% endfor %}
+                        </tbody>
+                    </table>
+                    {% if money.note %}<div class="mp-hint">{{ money.note }}</div>{% endif %}
+                </div>
+            </div>
+            {% else %}
+            <p class="mp-hint mb-0"><i class="fas fa-info-circle"></i> The money summary from EasyFix is not available right now{% if money_error %} ({{ money_error }}){% endif %}. Your own figures above are complete.</p>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

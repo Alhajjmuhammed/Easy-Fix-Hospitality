@@ -3,7 +3,7 @@
 <style>
     .stat-card-embed {
         background: white;
-        border-radius: 12px;
+        border-radius: 4px;
         padding: 1.25rem;
         text-align: center;
         box-shadow: 0 2px 8px rgba(0,0,0,0.06);
@@ -16,7 +16,7 @@
     .stat-icon-embed {
         width: 45px;
         height: 45px;
-        border-radius: 10px;
+        border-radius: 4px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -34,7 +34,7 @@
     }
     .report-card-embed {
         background: white;
-        border-radius: 12px;
+        border-radius: 4px;
         padding: 1.25rem;
         margin-bottom: 1rem;
         box-shadow: 0 2px 8px rgba(0,0,0,0.06);
@@ -64,7 +64,7 @@
         align-items: center;
         padding: 0.5rem;
         background: #f9fafb;
-        border-radius: 8px;
+        border-radius: 4px;
         margin-bottom: 0.5rem;
     }
     .event-mini-card-embed:last-child {
@@ -73,9 +73,9 @@
     .event-mini-date-embed {
         width: 40px;
         height: 40px;
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        background: #667eea;
         color: white;
-        border-radius: 8px;
+        border-radius: 4px;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -92,7 +92,7 @@
         text-transform: uppercase;
     }
     .period-selector-embed .btn {
-        border-radius: 20px;
+        border-radius: 4px;
         padding: 0.4rem 1rem;
         font-size: 0.85rem;
     }
@@ -155,7 +155,7 @@
             </div>
         </div>
         <div class="col-md-2 col-4">
-            <div class="stat-card-embed" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white;">
+            <div class="stat-card-embed" style="background: #10b981; color: white;">
                 <div class="stat-icon-embed" style="background: rgba(255,255,255,0.2); color: white;">
                     <i class="fas fa-dollar-sign"></i>
                 </div>
@@ -164,7 +164,7 @@
             </div>
         </div>
         <div class="col-md-2 col-4">
-            <div class="stat-card-embed" style="background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); color: white;">
+            <div class="stat-card-embed" style="background: #f59e0b; color: white;">
                 <div class="stat-icon-embed" style="background: rgba(255,255,255,0.2); color: white;">
                     <i class="fas fa-exclamation-circle"></i>
                 </div>
@@ -234,7 +234,7 @@
                 {% if recent_completed %}
                 {% for event in recent_completed %}
                 <div class="event-mini-card-embed">
-                    <div class="event-mini-date-embed" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%);">
+                    <div class="event-mini-date-embed" style="background: #10b981;">
                         <span class="day">{{ event.event_date|date:"d" }}</span>
                         <span class="month">{{ event.event_date|date:"M" }}</span>
                     </div>

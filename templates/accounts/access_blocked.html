@@ -10,7 +10,7 @@
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
         body {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: #667eea;
             min-height: 100vh;
             display: flex;
             align-items: center;
@@ -19,27 +19,28 @@
         }
         .card {
             border: none;
-            border-radius: 15px;
+            border-radius: 4px;
             box-shadow: 0 10px 30px rgba(0,0,0,0.3);
         }
         .card-header {
-            border-radius: 15px 15px 0 0 !important;
+            border-radius: 4px 4px 0 0!important;
             padding: 1.5rem;
         }
         .fa-5x {
             margin: 20px 0;
         }
         .alert {
-            border-radius: 10px;
+            border-radius: 4px;
         }
         .btn {
-            border-radius: 25px;
+            border-radius: 4px;
             padding: 10px 30px;
         }
         .list-unstyled li {
             margin: 8px 0;
         }
     </style>
+{% load static %}<link rel="stylesheet" href="{% static 'css/easyfix-theme.css' %}?v=3">{# EasyFix flat theme: loads last #}
 </head>
 <body>
     <div class="container">

@@ -80,17 +80,17 @@
 
         /* ---- Visual polish ---- */
         .card {
-            border-radius: 10px;
+            border-radius: 4px;
             border: 1px solid rgba(0,0,0,0.08);
         }
         .card-header {
-            border-radius: 10px 10px 0 0 !important;
+            border-radius: 4px 4px 0 0!important;
             font-weight: 600;
         }
         .btn-primary {
             background-color: var(--primary-color);
             border-color: var(--primary-color);
-            border-radius: 8px;
+            border-radius: 4px;
         }
         .btn-primary:hover {
             background-color: #b02a5b;
@@ -101,7 +101,7 @@
         .btn-outline-primary {
             color: var(--primary-color);
             border-color: var(--primary-color);
-            border-radius: 8px;
+            border-radius: 4px;
         }
         .btn-outline-primary:hover {
             background-color: var(--primary-color);
@@ -112,7 +112,7 @@
             box-shadow: 0 0 0 3px rgba(214, 51, 132, 0.15);
         }
         .table thead th {
-            background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%);
+            background: #2c3e50;
             color: #fff;
             font-size: 0.8rem;
             font-weight: 600;
@@ -215,6 +215,7 @@
     </style>
     
     {% block extra_css %}{% endblock %}
+{% load static %}<link rel="stylesheet" href="{% static 'css/easyfix-theme.css' %}?v=3">{# EasyFix flat theme: loads last #}
 </head>
 <body>
     <!-- Navigation -->
@@ -431,14 +432,7 @@
     <!-- Main Content -->
     <main class="main-content">
         <div class="container-fluid px-4">
-            {% if messages %}
-                {% for message in messages %}
-                    <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
-                        <i class="bi bi-info-circle me-2"></i>{{ message }}
-                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                    </div>
-                {% endfor %}
-            {% endif %}
+    {% include '_toasts.html' %}
             
             {% block content %}{% endblock %}
         </div>

@@ -724,6 +724,13 @@ def update_order_status(request, order_id):
         if not cancel_reason:
             return Response({'error': 'Cancellation reason is required.'}, status=400)
 
+    # EasyFix Marketplace add-on: marketplace orders are served only through "Hand over"
+    # (pickup code checked) — same rule as the web screens.
+    from marketplace_link.services import served_block_message
+    _mp_block = served_block_message(order, new_status)
+    if _mp_block:
+        return Response({'error': _mp_block}, status=400)
+
     # Enforce directed status transition rules — mirrors web's update_order_status.
     valid_transitions = {
         'pending':          ['confirmed', 'cancelled'],

@@ -36,7 +36,7 @@
             left: 0;
             height: 100vh;
             width: var(--sidebar-width);
-            background: linear-gradient(180deg, var(--primary-color) 0%, var(--secondary-color) 100%);
+            background: var(--primary-color);
             box-shadow: 2px 0 10px rgba(0,0,0,0.1);
             z-index: 1000;
             overflow-y: auto;
@@ -110,7 +110,7 @@
             text-align: center;
             position: sticky;
             top: 0;
-            background: linear-gradient(180deg, var(--primary-color) 0%, var(--secondary-color) 100%);
+            background: var(--primary-color);
             z-index: 10;
         }
 
@@ -273,7 +273,7 @@
             left: 0;
             right: 0;
             height: 4px;
-            background: linear-gradient(90deg, var(--accent-color), #9b59b6);
+            background: var(--accent-color);
         }
 
         .stats-card .card-body {
@@ -566,7 +566,7 @@
 
         /* Table head gradient */
         .modern-table .table thead th {
-            background: linear-gradient(135deg, var(--primary-color) 0%, var(--secondary-color) 100%);
+            background: var(--primary-color);
         }
     </style>
     {% block extra_css %}{% endblock %}
@@ -584,8 +584,9 @@
             .replace(/`/g, '&#96;');
     }
     </script>
+{% load static %}<link rel="stylesheet" href="{% static 'css/easyfix-theme.css' %}?v=3">{# EasyFix flat theme: loads last #}
 </head>
-<body>
+<body class="ef-owner">
     <div class="d-flex">
         <!-- Sidebar Overlay for Mobile -->
         <div class="sidebar-overlay" id="sidebarOverlay"></div>
@@ -759,6 +760,13 @@
                         <span>{% translate "Money Flow" %}</span>
                     </a>
                     {% endif %}
+                    {% if user.is_owner or user.is_branch_owner or user.is_main_owner %}
+                    <!-- EasyFix Marketplace add-on (owners) -->
+                    <a class="nav-link {% if request.resolver_match.namespace == 'marketplace_link' %}active{% endif %}" href="{% url 'marketplace_link:settings' %}" data-tooltip="EasyFix Marketplace">
+                        <i class="fas fa-store"></i>
+                        <span>EasyFix Marketplace</span>
+                    </a>
+                    {% endif %}
                     {% endif %}
 
                     <!-- Waste Management -->
@@ -868,14 +876,7 @@
 
             <!-- Content Wrapper -->
             <div class="content-wrapper">
-                {% if messages %}
-                    {% for message in messages %}
-                        <div class="alert alert-{{ message.tags }} alert-dismissible fade show mb-4" role="alert">
-                            {{ message }}
-                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                        </div>
-                    {% endfor %}
-                {% endif %}
+    {% include '_toasts.html' %}
 
                 {% block content %}{% endblock %}
             </div>

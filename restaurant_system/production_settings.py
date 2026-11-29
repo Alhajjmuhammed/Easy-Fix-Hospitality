@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     'mobile_api',
     'inventory',
     'attendance',
+    'marketplace_link',  # EasyFix Marketplace add-on (inert until an owner switches it on)
 ]
 
 MIDDLEWARE = [

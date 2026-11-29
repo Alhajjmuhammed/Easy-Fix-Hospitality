@@ -128,7 +128,8 @@ def cashier_dashboard(request):
         Q(restaurant__main_owner=owner) |
         Q(restaurant__branch_owner=owner)
     )
-    tables = TableInfo.objects.filter(_tq_cashier).distinct().order_by('tbl_no')
+    # EasyFix Marketplace add-on: its hidden table is not a real table
+    tables = TableInfo.objects.filter(_tq_cashier, marketplace_link__isnull=True).distinct().order_by('tbl_no')
     
     # Get customer care users for filter
     from django.contrib.auth import get_user_model
@@ -1122,6 +1123,11 @@ def cashier_reports(request):
     # Apply payment status filter
     if payment_status != 'all':
         orders = orders.filter(payment_status=payment_status)
+
+    # EasyFix Marketplace add-on: Sales channel filter (All / In-store / EasyFix Marketplace)
+    from marketplace_link.reporting import apply_sales_channel, get_channel
+    sales_channel = get_channel(request)
+    orders = apply_sales_channel(orders, sales_channel)
     
     # Apply category/subcategory/station filters using IDs approach
     order_ids = list(orders.values_list('id', flat=True))
@@ -1402,6 +1408,7 @@ def cashier_reports(request):
     ).select_related('main_category', 'sub_category').distinct().order_by('name')
 
     context = {
+        'not_payable_statuses': NOT_PAYABLE_STATUSES,  # list shows Cancelled instead of Unpaid
         'orders': orders,
         'total_revenue': total_revenue,
         'paid_amount': paid_amount,
@@ -1423,6 +1430,7 @@ def cashier_reports(request):
             'station_filter': station_filter,
             'staff': staff_filter,
             'staff_role': staff_role,
+            'sales_channel': sales_channel,
         }
     }
     

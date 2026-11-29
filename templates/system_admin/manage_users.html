@@ -10,7 +10,7 @@
     width: 32px;
     height: 32px;
     border-radius: 50%;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: #667eea;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -35,18 +35,18 @@
 }
 
 /* Role-specific colors with better contrast */
-.bg-administrator { background: linear-gradient(135deg, #dc3545 0%, #c82333 100%) !important; }
-.bg-admin { background: linear-gradient(135deg, #dc3545 0%, #c82333 100%) !important; }
-.bg-main_owner { background: linear-gradient(135deg, #fd7e14 0%, #e86b00 100%) !important; }
-.bg-branch_owner { background: linear-gradient(135deg, #fd7e14 0%, #d16000 100%) !important; }
-.bg-owner { background: linear-gradient(135deg, #fd7e14 0%, #e86b00 100%) !important; }
-.bg-manager { background: linear-gradient(135deg, #6f42c1 0%, #59359a 100%) !important; }
-.bg-kitchen { background: linear-gradient(135deg, #198754 0%, #157347 100%) !important; }
-.bg-bar { background: linear-gradient(135deg, #6f42c1 0%, #5a359c 100%) !important; }
-.bg-cashier { background: linear-gradient(135deg, #ffc107 0%, #e0a800 100%) !important; color: #333 !important; }
-.bg-customer_care { background: linear-gradient(135deg, #0d6efd 0%, #0b5ed7 100%) !important; }
-.bg-customer { background: linear-gradient(135deg, #6c757d 0%, #5a6268 100%) !important; }
-.bg-staff { background: linear-gradient(135deg, #17a2b8 0%, #138496 100%) !important; }
+.bg-administrator { background: #dc3545 !important; }
+.bg-admin { background: #dc3545 !important; }
+.bg-main_owner { background: #fd7e14 !important; }
+.bg-branch_owner { background: #fd7e14 !important; }
+.bg-owner { background: #fd7e14 !important; }
+.bg-manager { background: #6f42c1 !important; }
+.bg-kitchen { background: #198754 !important; }
+.bg-bar { background: #6f42c1 !important; }
+.bg-cashier { background: #ffc107 !important; color: #333 !important; }
+.bg-customer_care { background: #0d6efd !important; }
+.bg-customer { background: #6c757d !important; }
+.bg-staff { background: #17a2b8 !important; }
 
 /* Default role styling for any missing roles */
 .role-badge {
@@ -54,7 +54,7 @@
     text-align: center;
 }
 
-.bg-secondary { background: linear-gradient(135deg, #6c757d 0%, #5a6268 100%) !important; }
+.bg-secondary { background: #6c757d !important; }
 
 /* Improve contrast for Bootstrap badge colors */
 .badge.bg-info {
@@ -76,12 +76,12 @@
 
 .card {
     border: none;
-    border-radius: 15px;
+    border-radius: 4px;
     overflow: hidden;
 }
 
 .card-header {
-    border-radius: 15px 15px 0 0 !important;
+    border-radius: 4px 4px 0 0!important;
 }
 
 .btn-outline-info:hover,
@@ -271,48 +271,48 @@
                                     <td>
                                         {% if user.role %}
                                             {% if user.role.name == 'administrator' %}
-                                                <span class="badge" style="background: linear-gradient(135deg, #dc3545 0%, #c82333 100%); color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
+                                                <span class="badge" style="background: #dc3545; color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
                                                     <i class="fas fa-user-tag me-1"></i>{{ user.role.get_name_display }}
                                                 </span>
                                             {% elif user.role.name == 'main_owner' %}
-                                                <span class="badge" style="background: linear-gradient(135deg, #fd7e14 0%, #e86b00 100%); color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
+                                                <span class="badge" style="background: #fd7e14; color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
                                                     <i class="fas fa-user-tag me-1"></i>{{ user.role.get_name_display }}
                                                 </span>
                                             {% elif user.role.name == 'branch_owner' %}
-                                                <span class="badge" style="background: linear-gradient(135deg, #fd7e14 0%, #d16000 100%); color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
+                                                <span class="badge" style="background: #fd7e14; color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
                                                     <i class="fas fa-user-tag me-1"></i>{{ user.role.get_name_display }}
                                                 </span>
                                             {% elif user.role.name == 'owner' %}
-                                                <span class="badge" style="background: linear-gradient(135deg, #fd7e14 0%, #e86b00 100%); color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
+                                                <span class="badge" style="background: #fd7e14; color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
                                                     <i class="fas fa-user-tag me-1"></i>{{ user.role.get_name_display }}
                                                 </span>
                                             {% elif user.role.name == 'kitchen' %}
-                                                <span class="badge" style="background: linear-gradient(135deg, #198754 0%, #157347 100%); color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
+                                                <span class="badge" style="background: #198754; color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
                                                     <i class="fas fa-user-tag me-1"></i>{{ user.role.get_name_display }}
                                                 </span>
                                             {% elif user.role.name == 'bar' %}
-                                                <span class="badge" style="background: linear-gradient(135deg, #6f42c1 0%, #5a359c 100%); color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
+                                                <span class="badge" style="background: #6f42c1; color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
                                                     <i class="fas fa-user-tag me-1"></i>{{ user.role.get_name_display }}
                                                 </span>
                                             {% elif user.role.name == 'cashier' %}
-                                                <span class="badge" style="background: linear-gradient(135deg, #ffc107 0%, #e0a800 100%); color: #333; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
+                                                <span class="badge" style="background: #ffc107; color: #333; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
                                                     <i class="fas fa-user-tag me-1"></i>{{ user.role.get_name_display }}
                                                 </span>
                                             {% elif user.role.name == 'customer_care' %}
-                                                <span class="badge" style="background: linear-gradient(135deg, #0d6efd 0%, #0b5ed7 100%); color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
+                                                <span class="badge" style="background: #0d6efd; color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
                                                     <i class="fas fa-user-tag me-1"></i>{{ user.role.get_name_display }}
                                                 </span>
                                             {% elif user.role.name == 'customer' %}
-                                                <span class="badge" style="background: linear-gradient(135deg, #6c757d 0%, #5a6268 100%); color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
+                                                <span class="badge" style="background: #6c757d; color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
                                                     <i class="fas fa-user-tag me-1"></i>{{ user.role.get_name_display }}
                                                 </span>
                                             {% else %}
-                                                <span class="badge" style="background: linear-gradient(135deg, #17a2b8 0%, #138496 100%); color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
+                                                <span class="badge" style="background: #17a2b8; color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
                                                     <i class="fas fa-user-tag me-1"></i>{{ user.role.get_name_display }}
                                                 </span>
                                             {% endif %}
                                         {% else %}
-                                            <span class="badge" style="background: linear-gradient(135deg, #6c757d 0%, #5a6268 100%); color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
+                                            <span class="badge" style="background: #6c757d; color: white; padding: 0.4em 0.8em; border-radius: 1rem; font-weight: 600;">
                                                 <i class="fas fa-question me-1"></i>No Role
                                             </span>
                                         {% endif %}

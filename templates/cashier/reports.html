@@ -177,6 +177,16 @@
                         </select>
                     </div>
 
+                    <!-- Sales channel (EasyFix Marketplace add-on) -->
+                    <div class="col-6 col-md-3">
+                        <label class="form-label fw-bold">{% translate "Sales Channel" %}</label>
+                        <select name="sales_channel" class="form-select">
+                            <option value="all" {% if filters.sales_channel == 'all' %}selected{% endif %}>{% translate "All Channels" %}</option>
+                            <option value="in_store" {% if filters.sales_channel == 'in_store' %}selected{% endif %}>{% translate "In-store" %}</option>
+                            <option value="marketplace" {% if filters.sales_channel == 'marketplace' %}selected{% endif %}>{% translate "EasyFix Marketplace" %}</option>
+                        </select>
+                    </div>
+
                     <!-- Staff Filter -->
                     <div class="col-6 col-md-3">
                         <label class="form-label fw-bold">{% translate "Filter by Staff" %}</label>
@@ -200,7 +210,7 @@
                     </div>
 
                     <!-- Filter Button -->
-                    <div class="col-6 col-md-3 d-flex align-items-end">
+                    <div class="col-6 col-md-3 ms-auto d-flex align-items-end">
                         <button type="submit" class="btn w-100" style="background-color: #2c5282; color: white;">
                             <i class="bi bi-search"></i> {% translate "Apply Filters" %}
                         </button>
@@ -214,11 +224,11 @@
     <div class="card mb-4" style="border: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1); border-radius: 0;">
         <div class="card-body">
             <div class="d-flex gap-2">
-                <a href="{% url 'cashier:cashier_reports' %}?export=csv&period={{ filters.period }}&payment_status={{ filters.payment_status }}&category_id={{ filters.category_id }}&subcategory_id={{ filters.subcategory_id }}&station_filter={{ filters.station_filter }}&customer_care={{ filters.customer_care }}" 
+                <a href="{% url 'cashier:cashier_reports' %}?export=csv&period={{ filters.period }}&sales_channel={{ filters.sales_channel }}&payment_status={{ filters.payment_status }}&category_id={{ filters.category_id }}&subcategory_id={{ filters.subcategory_id }}&station_filter={{ filters.station_filter }}&customer_care={{ filters.customer_care }}" 
                    class="btn btn-success">
                     <i class="bi bi-file-earmark-spreadsheet"></i> {% translate "Export CSV" %}
                 </a>
-                <a href="{% url 'cashier:cashier_reports' %}?export=pdf&period={{ filters.period }}&payment_status={{ filters.payment_status }}&category_id={{ filters.category_id }}&subcategory_id={{ filters.subcategory_id }}&station_filter={{ filters.station_filter }}&customer_care={{ filters.customer_care }}" 
+                <a href="{% url 'cashier:cashier_reports' %}?export=pdf&period={{ filters.period }}&sales_channel={{ filters.sales_channel }}&payment_status={{ filters.payment_status }}&category_id={{ filters.category_id }}&subcategory_id={{ filters.subcategory_id }}&station_filter={{ filters.station_filter }}&customer_care={{ filters.customer_care }}" 
                    class="btn btn-danger">
                     <i class="bi bi-file-earmark-pdf"></i> {% translate "Export PDF" %}
                 </a>
@@ -303,7 +313,9 @@
                                 </strong>
                             </td>
                             <td>
-                                {% if order.payment_status == 'paid' %}
+                                {% if order.status in not_payable_statuses %}
+                                <span class="badge bg-secondary">{% translate "Cancelled" %}</span>
+                                {% elif order.payment_status == 'paid' %}
                                 <span class="badge bg-success">{% translate "Paid" %}</span>
                                 {% elif order.payment_status == 'partial' %}
                                 <span class="badge bg-warning">{% translate "Partial" %}</span>

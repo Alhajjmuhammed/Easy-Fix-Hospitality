@@ -8,7 +8,7 @@
 <div class="row">
     <div class="col-lg-3 col-md-6 mb-4">
         <div class="stat-card">
-            <div class="icon" style="background: linear-gradient(45deg, #3498db, #2980b9);">
+            <div class="icon" style="background: #3498db;">
                 <i class="fas fa-store"></i>
             </div>
             <h3>{{ total_restaurants }}</h3>
@@ -17,7 +17,7 @@
     </div>
     <div class="col-lg-3 col-md-6 mb-4">
         <div class="stat-card">
-            <div class="icon" style="background: linear-gradient(45deg, #27ae60, #229954);">
+            <div class="icon" style="background: #27ae60;">
                 <i class="fas fa-users"></i>
             </div>
             <h3>{{ total_users }}</h3>
@@ -26,7 +26,7 @@
     </div>
     <div class="col-lg-3 col-md-6 mb-4">
         <div class="stat-card">
-            <div class="icon" style="background: linear-gradient(45deg, #f39c12, #e67e22);">
+            <div class="icon" style="background: #f39c12;">
                 <i class="fas fa-clipboard-list"></i>
             </div>
             <h3>{{ total_orders }}</h3>
@@ -35,7 +35,7 @@
     </div>
     <div class="col-lg-3 col-md-6 mb-4">
         <div class="stat-card">
-            <div class="icon" style="background: linear-gradient(45deg, #e74c3c, #c0392b);">
+            <div class="icon" style="background: #e74c3c;">
                 <i class="fas fa-chair"></i>
             </div>
             <h3>{{ total_tables }}</h3>
@@ -123,7 +123,7 @@
     <div class="col-12">
         <div class="card border-0 shadow-sm">
             <div class="card-header d-flex justify-content-between align-items-center"
-                 style="background: linear-gradient(135deg, #2c3e50 0%, #3498db 100%); color: #fff;">
+                 style="background: #2c3e50; color: #fff;">
                 <h5 class="mb-0">
                     <i class="fas fa-mobile-alt me-2"></i>
                     Mobile App Distribution
@@ -138,21 +138,13 @@
                 {% endif %}
             </div>
             <div class="card-body">
-                {% if messages %}
-                    {% for message in messages %}
-                        <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
-                            {{ message }}
-                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                        </div>
-                    {% endfor %}
-                {% endif %}
 
                 <div class="row align-items-center">
                     <div class="col-md-8">
                         {% if app_release %}
                             <div class="d-flex align-items-center gap-3 mb-2">
-                                <div style="width:52px;height:52px;border-radius:14px;
-                                            background:linear-gradient(135deg,#27ae60,#2ecc71);
+                                <div style="width:52px;height:52px;border-radius:4px;
+                                            background:#27ae60;
                                             display:flex;align-items:center;justify-content:center;">
                                     <i class="fas fa-android text-white" style="font-size:26px;"></i>
                                 </div>
