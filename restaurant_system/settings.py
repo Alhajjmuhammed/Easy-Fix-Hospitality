@@ -32,7 +32,7 @@ SECRET_KEY = config('SECRET_KEY', default='dev-only-insecure-key-do-not-use-in-p
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ['*', 'testserver', '127.0.0.1', 'localhost']
+ALLOWED_HOSTS = ['testserver', '127.0.0.1', 'localhost', '*']  # '*' allows mobile devices on LAN during development
 
 # Application definition
 INSTALLED_APPS = [
@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     'rest_framework.authtoken',  # Token authentication for print clients
     'axes',  # Django-axes for failed login tracking
     'corsheaders',  # CORS headers
+    'mobile_api',   # Mobile REST API
     'accounts',
     'restaurant',
     'orders',
@@ -56,6 +57,9 @@ INSTALLED_APPS = [
     'cashier',
     'waste_management',
     'reports',
+    'inventory',
+    'attendance',
+    'marketplace_link',  # EasyFix Marketplace add-on (inert until an owner switches it on)
 ]
 
 MIDDLEWARE = [
@@ -65,9 +69,10 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',  # Re-enabled for security
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'restaurant_system.language_middleware.UserLanguageMiddleware',  # English unless the person chose Kiswahili
+    'django.contrib.messages.middleware.MessageMiddleware',  # before SessionTimeout/Subscription: they add messages
     'restaurant_system.session_timeout_middleware.SessionTimeoutMiddleware',  # ✅ Auto-logout after 15 min inactivity - RE-ENABLED
-    'subscription_middleware.SubscriptionAccessMiddleware',  # SaaS subscription control
-    'django.contrib.messages.middleware.MessageMiddleware',
+    'restaurant_system.subscription_middleware.SubscriptionAccessMiddleware',  # SaaS subscription control
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'axes.middleware.AxesMiddleware',  # Django-axes for failed login tracking
 ]
@@ -125,9 +130,12 @@ TIME_ZONE = 'Africa/Nairobi'  # East Africa Standard Time (UTC+3)
 
 USE_I18N = True
 USE_TZ = True
+LANGUAGES = [('en', 'English'), ('sw', 'Kiswahili')]
+LOCALE_PATHS = [BASE_DIR / 'locale']
 
 # Static files (CSS, JavaScript, Images)
 STATIC_URL = '/static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [
     BASE_DIR / 'static',
 ]
@@ -161,9 +169,13 @@ CROSS_ORIGIN_EMBEDDER_POLICY = 'require-corp'
 # CSRF Configuration for development
 CSRF_COOKIE_HTTPONLY = False  # Allow JavaScript access for AJAX
 CSRF_COOKIE_SECURE = False    # Set to True in production with HTTPS
+CSRF_COOKIE_AGE = 31449600   # 1 year - prevents session-cookie clearing issues
+CSRF_FAILURE_VIEW = 'accounts.views.csrf_failure'
 CSRF_TRUSTED_ORIGINS = [
     'http://localhost:8000',
     'http://127.0.0.1:8000',
+    'http://localhost:8080',
+    'http://127.0.0.1:8080',
     'http://0.0.0.0:8000',
 ]
 
@@ -178,22 +190,55 @@ SESSION_SAVE_EVERY_REQUEST = True  # Update last activity on every request
 SESSION_EXPIRE_AT_BROWSER_CLOSE = False  # Don't expire when browser closes (honor timeout instead)
 
 # Try Redis first, fall back to in-memory channels for development
-try:
-    import redis
-    # Test Redis connection
-    r = redis.Redis(host='127.0.0.1', port=6379, db=0)
-    r.ping()
-    # Redis is available
+def _redis_available(host='127.0.0.1', port=6379, timeout=0.5):
+    """
+    Probe Redis via raw TCP and verify the server is >= 5.0.
+    channels-redis 4.x uses BZPOPMIN (Redis 5.0+) and redis-py 8+ sends
+    HELLO (Redis 6.0+). Both are avoided for old servers by falling back
+    to InMemoryChannelLayer.
+    """
+    import socket as _sock
+    s = _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM)
+    s.settimeout(timeout)
+    try:
+        s.connect((host, port))
+        # Raw RESP: INFO server
+        s.sendall(b"*2\r\n$4\r\nINFO\r\n$6\r\nserver\r\n")
+        data = b''
+        for _ in range(20):          # read up to 20 chunks
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+            if b'redis_version:' in data:
+                break
+        text = data.decode('utf-8', errors='ignore')
+        for line in text.splitlines():
+            if line.startswith('redis_version:'):
+                major = int(line.split(':')[1].strip().split('.')[0])
+                return major >= 5   # BZPOPMIN needs Redis 5.0+
+        return False
+    except Exception:
+        return False
+    finally:
+        try:
+            s.close()
+        except Exception:
+            pass
+
+if _redis_available():
     CHANNEL_LAYERS = {
         'default': {
             'BACKEND': 'channels_redis.core.RedisChannelLayer',
             'CONFIG': {
-                'hosts': [('127.0.0.1', 6379)],
+                # protocol=2 forces RESP2 so redis-py 8+ doesn't send HELLO,
+                # which requires Redis server 6.0+ and breaks older Redis versions.
+                'hosts': [{'host': '127.0.0.1', 'port': 6379, 'protocol': 2}],
             },
         },
     }
     sys.stderr.write("Info: Using Redis for WebSocket channels\n")
-except (ImportError, redis.ConnectionError, redis.ResponseError):
+else:
     # Redis not available, use in-memory channels (development only)
     CHANNEL_LAYERS = {
         'default': {
@@ -215,7 +260,15 @@ class SecurityHeadersMiddleware:
         response['Cross-Origin-Opener-Policy'] = 'same-origin'
         response['Cross-Origin-Embedder-Policy'] = 'require-corp'
         response['Referrer-Policy'] = 'strict-origin-when-cross-origin'
-        response['Permissions-Policy'] = 'geolocation=(), microphone=(), camera=()'
+        response['Permissions-Policy'] = 'geolocation=(self), microphone=(), camera=()'
+        response['Content-Security-Policy'] = (
+            "default-src 'self'; "
+            "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://code.jquery.com; "
+            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.googleapis.com; "
+            "img-src 'self' data: blob:; "
+            "font-src 'self' data: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.gstatic.com; "
+            "connect-src 'self' ws: wss:;"
+        )
         
         return response
 
@@ -254,7 +307,7 @@ AXES_IPWARE_META_PRECEDENCE_ORDER = [  # Get real IP behind proxy/load balancer
 # Default rate limits for the entire application
 RATELIMIT_ENABLE = True
 RATELIMIT_USE_CACHE = 'default'  # Use default cache backend
-RATELIMIT_VIEW = 'restaurant_system.views.rate_limited'  # Custom rate limit exceeded view
+RATELIMIT_VIEW = 'restaurant_system.security_decorators.rate_limited_view'  # Custom rate limit exceeded view (429 page)
 
 # Cache Configuration for Rate Limiting
 CACHES = {
@@ -269,28 +322,32 @@ CACHES = {
 }
 
 # Try to use Redis for caching if available
-try:
-    import redis
-    r = redis.Redis(host='127.0.0.1', port=6379, db=1)
-    r.ping()
+if _redis_available():
     CACHES = {
         'default': {
             'BACKEND': 'django_redis.cache.RedisCache',
             'LOCATION': 'redis://127.0.0.1:6379/1',
             'OPTIONS': {
                 'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+                # Force RESP2 protocol - redis-py 5+ defaults to RESP3 (HELLO command)
+                # RESP2 is compatible with all Redis versions (3.x, 6.x, 7.x)
+                'CONNECTION_POOL_KWARGS': {'protocol': 2},
             }
         }
     }
     sys.stderr.write("Info: Using Redis for caching and rate limiting\n")
-except Exception:
+else:
     sys.stderr.write("Warning: Using in-memory cache - Redis recommended for production\n")
 
 # CORS Configuration
 CORS_ALLOWED_ORIGINS = [
     'http://localhost:8000',
     'http://127.0.0.1:8000',
+    'http://localhost:8081',   # React Native / Expo Metro bundler
+    'http://127.0.0.1:8081',
+    'http://localhost:19006',  # Expo web
 ]
+# Allow all origins in DEBUG mode for mobile development
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOW_HEADERS = [
     'accept',
@@ -302,6 +359,8 @@ CORS_ALLOW_HEADERS = [
     'user-agent',
     'x-csrftoken',
     'x-requested-with',
+    'x-restaurant-id',
+    'x-local-print',
 ]
 
 # Content Security Policy (CSP)
@@ -411,7 +470,7 @@ os.makedirs(BASE_DIR / 'logs', exist_ok=True)
 # ============================================================================
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework.authentication.TokenAuthentication',
+        'mobile_api.authentication.ExpiringTokenAuthentication',  # Path-aware: 15-day expiry for /api/v1/ only
         'rest_framework.authentication.SessionAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
@@ -439,5 +498,17 @@ REST_FRAMEWORK = {
 # Set to True for hosted/remote printing (uses print queue + print client)
 # Set to False for local direct printing (uses win32print directly)
 USE_PRINT_QUEUE = True  # ENABLED for print client - creates PrintJob records
+
+# ============================================================================
+# MESSAGE TAGS — Map Django message levels to Bootstrap 5 alert classes
+# ============================================================================
+from django.contrib.messages import constants as messages
+MESSAGE_TAGS = {
+    messages.DEBUG:   'secondary',
+    messages.INFO:    'info',
+    messages.SUCCESS: 'success',
+    messages.WARNING: 'warning',
+    messages.ERROR:   'danger',
+}
 
 sys.stderr.write("Info: Security configuration loaded\n")

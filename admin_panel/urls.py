@@ -1,7 +1,9 @@
 from django.urls import path
+from django.views.generic import RedirectView
 from . import views
 from . import views_branches
 from . import views_main_owner
+from . import views_permissions
 
 app_name = 'admin_panel'
 
@@ -30,7 +32,7 @@ urlpatterns = [
     path('setup-main-restaurant/', views_branches.setup_main_restaurant, name='setup_main_restaurant'),
     
     # Temporary placeholder for reports - redirect to existing reports
-    path('consolidated-reports/', views.admin_dashboard, {'template': 'reports'}, name='consolidated_reports'),
+    path('consolidated-reports/', RedirectView.as_view(pattern_name='reports:dashboard'), name='consolidated_reports'),
     
     # Existing URLs continue below...
     path('profile/', views.profile, name='profile'),
@@ -70,6 +72,7 @@ urlpatterns = [
     # Table Management
     path('tables/add/', views.add_table, name='add_table'),
     path('tables/get/', views.get_table, name='get_table'),
+    path('tables/list/', views.get_tables_json, name='get_tables_json'),
     path('tables/update/', views.update_table, name='update_table'),
     path('tables/toggle-status/', views.toggle_table_status, name='toggle_table_status'),
     path('tables/delete/', views.delete_table, name='delete_table'),
@@ -107,6 +110,13 @@ urlpatterns = [
     path('qr-code/image/', views.generate_qr_image, name='generate_qr_image'),
     path('qr-code/debug/', views.debug_qr_code, name='debug_qr_code'),
     
+    # Roles & Permissions
+    path('roles-permissions/', views_permissions.roles_permissions_view, name='roles_permissions'),
+    path('roles-permissions/save-role/', views_permissions.save_role_permissions, name='save_role_permissions'),
+    path('roles-permissions/custom-role/create/', views_permissions.create_custom_role, name='create_custom_role'),
+    path('roles-permissions/custom-role/delete/', views_permissions.delete_custom_role, name='delete_custom_role'),
+    path('roles-permissions/custom-role/assign/', views_permissions.assign_custom_role, name='assign_custom_role'),
+
     # Printer Configuration
     path('printer-settings/', views.printer_settings, name='printer_settings'),
     path('printer-settings/save/', views.save_printer_settings, name='save_printer_settings'),

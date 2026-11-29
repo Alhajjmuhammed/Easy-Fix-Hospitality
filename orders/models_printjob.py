@@ -17,6 +17,10 @@ class PrintJob(models.Model):
         ('kot', 'Kitchen Order Ticket'),
         ('bot', 'Bar Order Ticket'),
         ('receipt', 'Payment Receipt'),
+        ('bill', 'Bill / Pre-Payment Receipt'),
+        ('buffet', 'Buffet Order Ticket'),
+        ('service', 'Service Order Ticket'),
+        ('staff_meal', 'Staff Meal Slip'),
     ]
     
     STATUS_CHOICES = [
@@ -29,7 +33,7 @@ class PrintJob(models.Model):
     # Restaurant identification
     restaurant = models.ForeignKey(
         User, 
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name='print_jobs',
         help_text="Restaurant owner whose printer should print this"
     )
@@ -52,14 +56,14 @@ class PrintJob(models.Model):
     # Related objects
     order = models.ForeignKey(
         'orders.Order',
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name='print_jobs'
     )
     payment = models.ForeignKey(
         'cashier.Payment',
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name='print_jobs'
@@ -90,7 +94,8 @@ class PrintJob(models.Model):
         """Mark job as being printed"""
         self.status = 'printing'
         self.printed_by_client = client_id
-        self.save(update_fields=['status', 'printed_by_client'])
+        self.printed_at = timezone.now()        # when printing started (overwritten when completed)
+        self.save(update_fields=['status', 'printed_by_client', 'printed_at'])
     
     def mark_completed(self):
         """Mark job as successfully printed"""

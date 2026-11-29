@@ -36,25 +36,20 @@ class SessionTimeoutMiddleware(MiddlewareMixin):
         '/manifest.json',
         '/api/auth/',  # Only auth API endpoints exempt
         '/api/health/',  # Health check endpoint
-        '/api/print/',  # Print client API (uses token auth)
+        '/orders/api/',  # Print client API (uses token auth)
+        '/api/v1/',  # Mobile app REST API (uses token auth, not session)
+        '/orders/kitchen/',  # Kitchen display — passive screen, must never auto-logout
+        '/ws/',  # WebSocket connections
     ]
     
     def _is_ajax_request(self, request):
-        """Check if request is AJAX/fetch"""
-        # Check XMLHttpRequest header
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
             return True
-        # Check Accept header for JSON
         accept = request.headers.get('Accept', '')
-        if 'application/json' in accept:
+        if 'application/json' in accept and 'text/html' not in accept:
             return True
-        # Check Content-Type for JSON
         content_type = request.content_type or ''
         if 'application/json' in content_type:
-            return True
-        # Check if it's a fetch request (usually has specific headers)
-        if request.headers.get('X-CSRFToken'):
-            # If CSRF token is in header (not form), it's likely AJAX
             return True
         return False
     
@@ -80,10 +75,9 @@ class SessionTimeoutMiddleware(MiddlewareMixin):
             # Calculate inactivity duration
             inactive_duration = current_time - last_activity
             
-            # Session timeout: 15 minutes (900 seconds)
-            # Note: This is in addition to SESSION_COOKIE_AGE
-            # This middleware provides more precise control
-            timeout_seconds = 900  # 15 minutes
+            # Session timeout: 12 hours (43200 seconds) - matches SESSION_COOKIE_AGE
+            # Cashiers can be idle between customers without being forced to re-login
+            timeout_seconds = 43200  # 12 hours
             
             if inactive_duration > timeout_seconds:
                 # Session timed out - logout user
@@ -102,7 +96,8 @@ class SessionTimeoutMiddleware(MiddlewareMixin):
                     request,
                     'Your session has expired due to inactivity. '
                     'Please log in again to continue. '
-                    f'(Auto-logout after {timeout_seconds // 60} minutes of inactivity)'
+                    f'(Auto-logout after {timeout_seconds // 60} minutes of inactivity)',
+                    fail_silently=True,  # never turn a logout into a 500
                 )
                 
                 # Redirect to login page

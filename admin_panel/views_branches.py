@@ -78,11 +78,15 @@ def manage_branches(request):
     # Check subscription capabilities
     can_add_branch = main_restaurant.can_create_branches() if main_restaurant else False
     
+    branches_qs = restaurants.filter(is_main_restaurant=False)
+    branches_count = branches_qs.count()
+
     context = {
         'restaurants': page_obj,
         'total_restaurants': restaurants.count(),
         'main_restaurant': main_restaurant,
-        'branches': restaurants.filter(is_main_restaurant=False),
+        'branches': branches_qs,
+        'branches_count': branches_count,
         'can_add_branch': can_add_branch,
         'subscription_plan': main_restaurant.get_subscription_display() if main_restaurant else 'Unknown',
         'subscription_plan_code': main_restaurant.subscription_plan if main_restaurant else 'SINGLE',
@@ -123,6 +127,7 @@ def add_branch(request):
                 name = sanitize_input(request.POST.get('name', ''), max_length=200)
                 description = sanitize_input(request.POST.get('description', ''), max_length=1000)
                 address = sanitize_input(request.POST.get('address', ''), max_length=500)
+                allow_remote_orders = request.POST.get('allow_remote_orders') == 'on'
                 branch_owner_username = request.POST.get('branch_owner_username', '').strip()
                 branch_owner_email = request.POST.get('branch_owner_email', '').strip()
                 branch_owner_name = sanitize_input(request.POST.get('branch_owner_name', ''), max_length=200)
@@ -183,6 +188,16 @@ def add_branch(request):
                     # Use existing user
                     try:
                         branch_owner = User.objects.get(username=branch_owner_username)
+                        # Verify user belongs to this owner's restaurant network
+                        if branch_owner.owner_id != request.user.id:
+                            belongs = Restaurant.objects.filter(
+                                Q(main_owner=request.user) | Q(branch_owner=request.user)
+                            ).filter(
+                                Q(main_owner=branch_owner) | Q(branch_owner=branch_owner)
+                            ).exists()
+                            if not belongs:
+                                messages.error(request, f'User "{branch_owner_username}" does not belong to your restaurant network.')
+                                return render(request, 'admin_panel/add_branch.html', {'main_restaurant': main_restaurant})
                         # Upgrade to branch_owner role if needed
                         if not branch_owner.is_branch_owner():
                             branch_owner_role = Role.objects.get(name='branch_owner')
@@ -215,8 +230,14 @@ def add_branch(request):
                     tax_rate=main_restaurant.tax_rate if main_restaurant else 0.0800,
                     auto_print_kot=main_restaurant.auto_print_kot if main_restaurant else True,
                     auto_print_bot=main_restaurant.auto_print_bot if main_restaurant else True,
+                    allow_remote_orders=allow_remote_orders,
+                    delivery_fee=main_restaurant.delivery_fee if main_restaurant else Decimal('0.00'),
+                    delivery_fee_taxable=main_restaurant.delivery_fee_taxable if main_restaurant else False,
+                    free_delivery_minimum=main_restaurant.free_delivery_minimum if main_restaurant else None,
+                    reservations_auto_confirm=main_restaurant.reservations_auto_confirm if main_restaurant else False,
+                    reservation_duration_minutes=main_restaurant.reservation_duration_minutes if main_restaurant else 120,
                 )
-                
+
                 success_message = f'Branch "{name}" created successfully!'
                 
                 # If new credentials were created, show them in context instead of messages
@@ -269,20 +290,48 @@ def edit_branch(request, restaurant_id):
     
     if request.method == 'POST':
         try:
-            # Update restaurant details
-            restaurant.name = request.POST.get('name', '').strip()
-            restaurant.description = request.POST.get('description', '').strip()
-            restaurant.address = request.POST.get('address', '').strip()
-            try:
-                restaurant.tax_rate = float(request.POST.get('tax_rate', 8.0)) / 100
-            except (ValueError, TypeError):
-                restaurant.tax_rate = 0.08  # Default to 8%
+            # Update restaurant details (sanitize to match add_branch behaviour)
+            restaurant.name = sanitize_input(request.POST.get('name', ''), max_length=200)
+            restaurant.description = sanitize_input(request.POST.get('description', ''), max_length=1000)
+            restaurant.address = sanitize_input(request.POST.get('address', ''), max_length=500)
+            # Tax: an empty or missing field keeps the current rate (never a silent 8%);
+            # anything that is not a finite number between 0 and 99.99 is rejected.
+            _tax_raw = (request.POST.get('tax_rate') or '').strip()
+            if _tax_raw:
+                try:
+                    _tax_pct = Decimal(_tax_raw)
+                    if not _tax_pct.is_finite() or _tax_pct < 0 or _tax_pct > Decimal('99.99'):
+                        raise ValueError
+                except (ArithmeticError, ValueError):
+                    messages.error(request, 'Tax rate must be a number between 0 and 99.99.')
+                    return render(request, 'admin_panel/edit_branch.html', {'restaurant': restaurant})
+                restaurant.tax_rate = (_tax_pct / 100).quantize(Decimal('0.0001'))
             restaurant.auto_print_kot = request.POST.get('auto_print_kot') == 'on'
             restaurant.auto_print_bot = request.POST.get('auto_print_bot') == 'on'
             restaurant.kitchen_printer_name = request.POST.get('kitchen_printer_name', '').strip()
             restaurant.bar_printer_name = request.POST.get('bar_printer_name', '').strip()
             restaurant.receipt_printer_name = request.POST.get('receipt_printer_name', '').strip()
-            
+            restaurant.allow_remote_orders = request.POST.get('allow_remote_orders') == 'on'
+            from .views import _parse_delivery_settings
+            try:
+                _fee, _free_min = _parse_delivery_settings(request.POST)
+            except ValueError as e:
+                messages.error(request, str(e))
+                return render(request, 'admin_panel/edit_branch.html', {'restaurant': restaurant})
+            if _fee is not None:
+                restaurant.delivery_fee = _fee
+                restaurant.free_delivery_minimum = _free_min
+                restaurant.delivery_fee_taxable = request.POST.get('delivery_fee_taxable') == 'on'
+            from .views import _parse_reservation_settings
+            try:
+                _res_settings = _parse_reservation_settings(request.POST)
+            except ValueError as e:
+                messages.error(request, str(e))
+                return render(request, 'admin_panel/edit_branch.html', {'restaurant': restaurant})
+            if _res_settings is not None:
+                (restaurant.reservations_enabled, restaurant.reservations_auto_confirm,
+                 restaurant.reservation_duration_minutes) = _res_settings
+
             # Update branch owner details if they exist
             if restaurant.branch_owner:
                 # Get new values from form
@@ -339,6 +388,7 @@ def edit_branch(request, restaurant_id):
 
 @login_required
 @require_POST
+@transaction.atomic
 def delete_branch(request, restaurant_id):
     """Delete a branch"""
     
@@ -385,104 +435,71 @@ def delete_branch(request, restaurant_id):
             branch_owner.role.name == 'branch_owner'
         )
         
-        # Check for dependent data that might prevent deletion
-        from restaurant.models import TableInfo, Product, MainCategory
-        from orders.models import Order
-        
-        dependent_tables = TableInfo.objects.filter(
-            Q(restaurant_id=restaurant_id) | Q(owner=branch_owner)
-        ).count()
-        dependent_categories = MainCategory.objects.filter(
-            Q(restaurant_id=restaurant_id) | Q(owner=branch_owner)
-        ).count()
-        dependent_orders = Order.objects.filter(
-            Q(table_info__restaurant_id=restaurant_id) | Q(table_info__owner=branch_owner)
-        ).count()
-        
-        # Warning if there is dependent data
-        if dependent_tables > 0 or dependent_categories > 0 or dependent_orders > 0:
-            warning_parts = []
-            if dependent_tables > 0:
-                warning_parts.append(f"{dependent_tables} tables")
-            if dependent_categories > 0:
-                warning_parts.append(f"{dependent_categories} categories")
-            if dependent_orders > 0:
-                warning_parts.append(f"{dependent_orders} orders")
-            
-            warning_msg = f"This branch has {', '.join(warning_parts)}. Deleting it will also delete all related data. Are you sure?"
-        
-        # Delete all related data explicitly
-        from waste_management.models import FoodWasteLog
-        from reports.models import SalesReport
+        from restaurant.models import TableInfo, Product, MainCategory, SubCategory
         from orders.models import Order, BillRequest
         from orders.models_printjob import PrintJob
+        from waste_management.models import FoodWasteLog
+        from reports.models import SalesReport
         from accounts.models import User
-        
-        
-        
-        # 1. Delete waste logs related to products from this restaurant
-        waste_logs = FoodWasteLog.objects.filter(
-            Q(product__main_category__restaurant_id=restaurant_id) |
-            Q(product__main_category__owner=branch_owner)
-        )
-        waste_count = waste_logs.count()
-        waste_logs.delete()
-        
-        
-        # 2. Delete reports related to this branch owner (will cascade to ProductSalesDetail, etc.)
-        sales_reports = SalesReport.objects.filter(owner=branch_owner)
-        report_count = sales_reports.count()
-        sales_reports.delete()
-        
-        
-        # 3. Delete print jobs
-        print_jobs = PrintJob.objects.filter(restaurant_id=restaurant_id)
-        print_count = print_jobs.count()
-        print_jobs.delete()
-        
-        
-        # 4. Delete bill requests
-        bill_requests = BillRequest.objects.filter(
-            Q(table_info__restaurant_id=restaurant_id) |
-            Q(table_info__owner=branch_owner)
-        )
-        bill_count = bill_requests.count()
-        bill_requests.delete()
-        
-        
-        # 5. Delete orders (this will cascade to order items)
-        orders = Order.objects.filter(
-            Q(table_info__restaurant_id=restaurant_id) |
-            Q(table_info__owner=branch_owner)
-        )
-        order_count = orders.count()
-        orders.delete()
-        
-        
-        # 6. Delete products (through categories - will cascade to products, subcategories, etc.)
-        categories = MainCategory.objects.filter(
-            Q(restaurant_id=restaurant_id) | Q(owner=branch_owner)
-        )
-        category_count = categories.count()
-        categories.delete()
-        
-        
-        # 7. Delete tables
-        tables = TableInfo.objects.filter(
-            Q(restaurant_id=restaurant_id) | Q(owner=branch_owner)
-        )
-        table_count = tables.count()
+        from .views import _cleanup_product_dependencies
+
+        # Every deletion below is scoped to THIS restaurant by its id. Legacy rows that
+        # only carry an owner (restaurant is NULL) are included only when the branch has
+        # its own dedicated branch owner. A branch the main owner runs himself has
+        # branch_owner == main_owner, so an owner filter would hit the MAIN restaurant.
+        if is_dedicated_branch_owner:
+            legacy_tables_q = Q(owner=branch_owner, restaurant__isnull=True)
+            legacy_orders_q = (
+                Q(table_info__owner=branch_owner, table_info__restaurant__isnull=True) |
+                Q(order_type__in=['delivery', 'pickup'], table_info__isnull=True, restaurant_owner=branch_owner) |
+                Q(order_type__in=['delivery', 'pickup'], table_info__isnull=True,
+                  restaurant_owner__isnull=True, ordered_by__owner=branch_owner)
+            )
+        else:
+            legacy_tables_q = Q(pk__in=[])
+            legacy_orders_q = Q(pk__in=[])
+
+        # Refuse to delete a branch that has order (and so sales/payment) history:
+        # deleting it would destroy financial records. The branch can be deactivated.
+        branch_orders = Order.objects.filter(Q(table_info__restaurant_id=restaurant_id) | legacy_orders_q)
+        order_count = branch_orders.count()
+        if order_count:
+            error_msg = (f'Cannot delete "{restaurant_name}": it has {order_count} order(s) on record. '
+                         f'Sales and payment history must be kept. Deactivate the branch instead.')
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                return JsonResponse({'success': False, 'error': error_msg})
+            messages.error(request, error_msg)
+            return redirect('admin_panel:main_owner_dashboard')
+
+        categories = MainCategory.objects.filter(Q(restaurant_id=restaurant_id) | legacy_tables_q)
+        category_ids = list(categories.values_list('id', flat=True))
+        product_ids = list(Product.objects.filter(main_category_id__in=category_ids).values_list('id', flat=True))
+        tables = TableInfo.objects.filter(Q(restaurant_id=restaurant_id) | legacy_tables_q)
+
+        # 1. Waste logs of this restaurant's products
+        FoodWasteLog.objects.filter(product_id__in=product_ids).delete()
+
+        # 2. Reports, print jobs: these are keyed by the owner USER, so only for a dedicated
+        #    branch owner (PrintJob.restaurant is a User FK, not a Restaurant id).
+        if is_dedicated_branch_owner:
+            SalesReport.objects.filter(owner=branch_owner).delete()
+            PrintJob.objects.filter(restaurant=branch_owner).delete()
+
+        # 3. Bill requests of this restaurant's tables
+        BillRequest.objects.filter(table_info__in=tables).delete()
+
+        # 4. Menu: products, then subcategories, then categories (PROTECT order)
+        _cleanup_product_dependencies(product_ids)
+        Product.objects.filter(id__in=product_ids).delete()
+        SubCategory.objects.filter(main_category_id__in=category_ids).delete()
+        MainCategory.objects.filter(id__in=category_ids).delete()
+
+        # 5. Tables
         tables.delete()
         
-        
-        # 8. Delete all users (staff) that belong to this branch owner (if dedicated branch owner)
+        # 6. Delete all users (staff) that belong to this branch owner (if dedicated branch owner)
         if is_dedicated_branch_owner and branch_owner:
-            branch_staff = User.objects.filter(owner=branch_owner)
-            staff_count = branch_staff.count()
-            if staff_count > 0:
-                staff_names = [f"{u.username} ({u.get_full_name()})" for u in branch_staff[:5]]  # Log first 5
-                
-                branch_staff.delete()
+            User.objects.filter(owner=branch_owner).delete()
         
         # 9. Clear NULLABLE foreign key references before deleting (to bypass PROTECT)
         
@@ -546,6 +563,10 @@ def switch_restaurant(request):
                 owner_user = restaurant.branch_owner if not restaurant.is_main_restaurant and restaurant.branch_owner else restaurant.main_owner
                 
                 request.session['selected_restaurant_id'] = owner_user.id  # Store User.id
+                # Also remember the exact Restaurant. A branch the main owner runs himself
+                # has the same owner user as the main restaurant, so the user id alone
+                # cannot tell them apart (read back in get_restaurant_context).
+                request.session['selected_restaurant_pk'] = restaurant.id
                 request.session['selected_restaurant_name'] = restaurant.name
                 
                 # Ensure view_all_restaurants flag is cleared when selecting specific restaurant
@@ -661,9 +682,10 @@ def set_view_all_restaurants(request):
         del request.session['selected_restaurant_id']
     if 'selected_restaurant_name' in request.session:
         del request.session['selected_restaurant_name']
-    
+    request.session.pop('selected_restaurant_pk', None)
+
     request.session['view_all_restaurants'] = True
-    
+
     return JsonResponse({
         'success': True, 
         'message': 'Now viewing all restaurants',
@@ -791,7 +813,8 @@ def setup_main_restaurant(request):
                 name = request.POST.get('name', '').strip()
                 description = request.POST.get('description', '').strip()
                 address = request.POST.get('address', '').strip()
-                subscription_plan = request.POST.get('subscription_plan', 'SINGLE')
+                # Force SINGLE plan for new setups — PRO must be obtained via upgrade_to_pro
+                subscription_plan = 'SINGLE'
                 tax_rate = request.POST.get('tax_rate', '8.0')
                 
                 if not name or not address:

@@ -8,7 +8,7 @@
 <style>
 .order-card {
     border: 1px solid #dee2e6;
-    border-radius: 8px;
+    border-radius: 4px;
     margin-bottom: 15px;
     transition: box-shadow 0.2s;
 }
@@ -21,7 +21,7 @@
     background-color: #f8f9fa;
     border-bottom: 1px solid #dee2e6;
     padding: 15px;
-    border-radius: 8px 8px 0 0;
+    border-radius: 4px 4px 0 0;
 }
 
 .order-body {
@@ -38,7 +38,7 @@
     background-color: #6c757d;
     color: white;
     padding: 4px 8px;
-    border-radius: 12px;
+    border-radius: 4px;
     font-size: 0.8em;
 }
 
@@ -311,7 +311,7 @@
                                 </div>
                             </div>
                             <div class="text-muted">
-                                Showing {{ orders.count }} orders
+                                Showing {{ filtered_count }} orders
                                 {% if selected_restaurant %}for {{ selected_restaurant.restaurant_name }}{% endif %}
                             </div>
                         </div>
@@ -330,10 +330,10 @@
                                 <div class="flex-grow-1">
                                     <div class="order-number">{{ order.order_number }}</div>
                                     <div class="mb-2">
-                                        <span class="restaurant-badge">{{ order.table_info.owner.restaurant_name }}</span>
+                                        <span class="restaurant-badge">{{ order.table_info.display_restaurant_name }}</span>
                                     </div>
                                     <div class="table-info">
-                                        <i class="fas fa-chair"></i> Table {{ order.table_info.tbl_no }}
+                                        <i class="fas fa-chair"></i> Table {{ order.table_info.tbl_no|default:order.get_order_type_display }}
                                         • {{ order.ordered_by.get_full_name|default:order.ordered_by.username }}
                                     </div>
                                 </div>
@@ -345,15 +345,17 @@
                                         <li><a class="dropdown-item" href="#" onclick="viewOrderDetails({{ order.id }})">
                                             <i class="fas fa-eye"></i> View Details
                                         </a></li>
+                                        {% if can_edit %}
                                         <li><a class="dropdown-item" href="#" onclick="updateOrderStatus({{ order.id }})">
                                             <i class="fas fa-edit"></i> Update Status
                                         </a></li>
                                         <li><a class="dropdown-item" href="#" onclick="updatePaymentStatus({{ order.id }})">
                                             <i class="fas fa-credit-card"></i> Update Payment
                                         </a></li>
-                                        {% if order.status != 'cancelled' and order.status != 'served' %}
+                                        {% endif %}
+                                        {% if can_edit and order.status != 'cancelled' and order.status != 'served' %}
                                         <li><hr class="dropdown-divider"></li>
-                                        <li><a class="dropdown-item text-danger" href="#" onclick="cancelOrder({{ order.id }}, '{{ order.order_number }}')">
+                                        <li><a class="dropdown-item text-danger" href="#" onclick="cancelOrder({{ order.id }}, '{{ order.order_number|escapejs }}')">
                                             <i class="fas fa-times-circle"></i> Cancel Order
                                         </a></li>
                                         {% endif %}
@@ -390,7 +392,7 @@
                             <div class="mt-2">
                                 <small class="text-muted">
                                     {{ order.get_total_products }} item{{ order.get_total_products|pluralize }}
-                                    {% if order.special_instructions %}
+                                    {% if order.display_instructions %}
                                     • <i class="fas fa-sticky-note"></i> Notes
                                     {% endif %}
                                 </small>
@@ -436,13 +438,13 @@
                                 </td>
                                 <td>
                                     <strong class="text-primary">{{ order.order_number }}</strong>
-                                    {% if order.special_instructions %}
+                                    {% if order.display_instructions %}
                                     <br><small class="text-muted"><i class="fas fa-sticky-note"></i> Has notes</small>
                                     {% endif %}
                                 </td>
-                                <td>{{ order.table_info.owner.restaurant_name }}</td>
+                                <td>{{ order.table_info.display_restaurant_name }}</td>
                                 <td>
-                                    <i class="fas fa-chair"></i> {{ order.table_info.tbl_no }}
+                                    <i class="fas fa-chair"></i> {{ order.table_info.tbl_no|default:order.get_order_type_display }}
                                 </td>
                                 <td>{{ order.ordered_by.get_full_name|default:order.ordered_by.username }}</td>
                                 <td>
@@ -479,16 +481,20 @@
                                     <button class="btn btn-sm btn-outline-info" onclick="viewOrderDetails({{ order.id }})" title="View Details">
                                         <i class="fas fa-eye"></i>
                                     </button>
+                                    {% if can_edit %}
                                     <button class="btn btn-sm btn-outline-warning" onclick="updateOrderStatus({{ order.id }})" title="Update Status">
                                         <i class="fas fa-edit"></i>
                                     </button>
                                     <button class="btn btn-sm btn-outline-success" onclick="updatePaymentStatus({{ order.id }})" title="Update Payment">
                                         <i class="fas fa-credit-card"></i>
                                     </button>
+                                    {% endif %}
+                                    {% if can_delete %}
                                     {% if order.status != 'cancelled' and order.status != 'served' %}
-                                    <button class="btn btn-sm btn-outline-danger" onclick="cancelOrder({{ order.id }}, '{{ order.order_number }}')" title="Cancel">
+                                    <button class="btn btn-sm btn-outline-danger" onclick="cancelOrder({{ order.id }}, '{{ order.order_number|escapejs }}')" title="Cancel">
                                         <i class="fas fa-times-circle"></i>
                                     </button>
+                                    {% endif %}
                                     {% endif %}
                                 </td>
                             </tr>
@@ -782,6 +788,11 @@ document.getElementById('updateOrderStatusForm').addEventListener('submit', asyn
             body: JSON.stringify(formData)
         });
         
+        if (response.status === 403) {
+            showAlert('danger', 'Session expired. Please refresh the page and try again.');
+            setTimeout(() => location.reload(), 2000);
+            return;
+        }
         const result = await response.json();
         if (result.success) {
             showAlert('success', result.message);
@@ -791,7 +802,7 @@ document.getElementById('updateOrderStatusForm').addEventListener('submit', asyn
             showAlert('danger', result.message);
         }
     } catch (error) {
-        showAlert('danger', 'Error updating order status: ' + error.message);
+        showAlert('danger', 'Connection error. Please refresh the page and try again.');
     }
 });
 
@@ -835,6 +846,11 @@ document.getElementById('updatePaymentStatusForm').addEventListener('submit', as
             body: JSON.stringify(formData)
         });
         
+        if (response.status === 403) {
+            showAlert('danger', 'Session expired. Please refresh the page and try again.');
+            setTimeout(() => location.reload(), 2000);
+            return;
+        }
         const result = await response.json();
         if (result.success) {
             showAlert('success', result.message);
@@ -844,7 +860,7 @@ document.getElementById('updatePaymentStatusForm').addEventListener('submit', as
             showAlert('danger', result.message);
         }
     } catch (error) {
-        showAlert('danger', 'Error updating payment status: ' + error.message);
+        showAlert('danger', 'Connection error. Please refresh the page and try again.');
     }
 });
 
@@ -880,8 +896,8 @@ function showAlert(type, message) {
     const alertId = 'alert-' + Date.now();
     
     const alertHTML = `
-        <div class="alert alert-${type} alert-dismissible fade show" role="alert" id="${alertId}">
-            ${message}
+        <div class="alert alert-${escapeHtml(type)} alert-dismissible fade show" role="alert" id="${escapeHtml(alertId)}">
+            ${escapeHtml(message)}
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
         </div>
     `;

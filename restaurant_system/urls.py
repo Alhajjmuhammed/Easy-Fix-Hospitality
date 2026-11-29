@@ -10,24 +10,18 @@ from django.shortcuts import render
 from django.db import connection
 import os
 from accounts.views import qr_code_access
+from restaurant_system.language_views import set_language
 
 
 @require_GET
 def health_check(request):
-    """Health check endpoint for monitoring and load balancers"""
+    """Health check endpoint for load balancers — minimal response, no internal details."""
     try:
-        # Test database connection
         with connection.cursor() as cursor:
             cursor.execute('SELECT 1')
-        db_status = 'healthy'
+        return HttpResponse('OK', content_type='text/plain')
     except Exception:
-        db_status = 'unhealthy'
-    
-    return JsonResponse({
-        'status': 'healthy' if db_status == 'healthy' else 'degraded',
-        'database': db_status,
-        'version': '1.0.0'
-    })
+        return HttpResponse('Service Unavailable', status=503, content_type='text/plain')
 
 # Import security views
 try:
@@ -60,6 +54,7 @@ urlpatterns = [
     path('', RedirectView.as_view(url='/accounts/login/', permanent=False), name='root'),
     path('service-worker.js', service_worker, name='service_worker'),
     path('health-check/', health_check, name='health_check'),
+    path('language/', set_language, name='set_language'),  # English / Kiswahili switch
     # Security endpoints
     path('rate-limited/', rate_limited_view, name='rate_limited'),
     # QR Code access - short URLs for restaurant access
@@ -70,10 +65,14 @@ urlpatterns = [
     path('system-admin/', include('system_admin.urls')),
     path('cashier/', include('cashier.urls')),
     path('waste-management/', include('waste_management.urls')),
+    path('inventory/', include('inventory.urls')),
     path('reports/', include('reports.urls')),
     path('accounts/', include('accounts.urls')),
     path('orders/', include('orders.urls')),
     path('restaurant/', include('restaurant.urls')),
+    path('api/v1/', include('mobile_api.urls')),  # Mobile REST API
+    path('admin-panel/attendance/', include(('attendance.urls', 'attendance'), namespace='attendance')),
+    path('marketplace-link/', include('marketplace_link.urls')),  # EasyFix Marketplace add-on
 ]
 
 if settings.DEBUG:

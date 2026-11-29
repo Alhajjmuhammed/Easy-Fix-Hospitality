@@ -1,0 +1,617 @@
+{% extends "admin_panel/base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Attendance" %} — {{ day_label }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Mono:wght@400;500&display=swap">
+<style>
+:root {
+    --dd-bg:        #f5f6fa;
+    --dd-surface:   #ffffff;
+    --dd-border:    #e4e6ed;
+    --dd-text:      #1a1d2e;
+    --dd-muted:     #6b7280;
+    --dd-muted2:    #9ca3af;
+    --dd-green:     #16a34a;
+    --dd-green-bg:  #dcfce7;
+    --dd-amber:     #d97706;
+    --dd-amber-bg:  #fef3c7;
+    --dd-red:       #dc2626;
+    --dd-red-bg:    #fee2e2;
+    --dd-blue:      #2563eb;
+    --dd-blue-bg:   #dbeafe;
+    --dd-purple:    #7c3aed;
+    --dd-purple-bg: #ede9fe;
+    --dd-nav-bg:    #ffffff;
+    --dd-row-hover: #f8f9ff;
+    --dd-absent-bg: #fff9f9;
+    --dd-shadow:    0 1px 3px rgba(0,0,0,.07), 0 1px 2px rgba(0,0,0,.05);
+    --dd-shadow-md: 0 4px 12px rgba(0,0,0,.08);
+    --dd-radius:    10px;
+    --dd-font:      'DM Sans', system-ui, sans-serif;
+    --dd-mono:      'DM Mono', 'Menlo', monospace;
+}
+
+.dd-wrap { font-family: var(--dd-font); color: var(--dd-text); }
+
+/* ── Header ─────────────────────────────────────────────── */
+.dd-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding: 0 0 1.5rem;
+}
+.dd-back {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    font-size: .82rem;
+    font-weight: 500;
+    color: var(--dd-muted);
+    text-decoration: none;
+    margin-bottom: .3rem;
+}
+.dd-back:hover { color: var(--dd-blue); }
+.dd-date-label {
+    font-size: 1.55rem;
+    font-weight: 700;
+    letter-spacing: -.02em;
+    line-height: 1.1;
+    color: var(--dd-text);
+    text-wrap: balance;
+}
+.dd-today-badge {
+    display: inline-block;
+    font-size: .65rem;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    padding: .15rem .55rem;
+    border-radius: 99px;
+    background: var(--dd-blue);
+    color: #fff;
+    vertical-align: middle;
+    margin-left: .5rem;
+    position: relative;
+    top: -2px;
+}
+.dd-nav {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    flex-shrink: 0;
+}
+.dd-nav-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    padding: .45rem .9rem;
+    font-family: var(--dd-font);
+    font-size: .82rem;
+    font-weight: 600;
+    border: 1.5px solid var(--dd-border);
+    border-radius: 8px;
+    background: var(--dd-surface);
+    color: var(--dd-text);
+    cursor: pointer;
+    text-decoration: none;
+    transition: border-color .15s, background .15s, color .15s, box-shadow .15s;
+    box-shadow: var(--dd-shadow);
+}
+.dd-nav-btn:hover { border-color: var(--dd-blue); color: var(--dd-blue); background: var(--dd-blue-bg); }
+.dd-nav-btn.disabled {
+    opacity: .35;
+    pointer-events: none;
+    cursor: default;
+}
+
+/* ── Stat cards ──────────────────────────────────────────── */
+.dd-stats {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: .75rem;
+    margin-bottom: 1.5rem;
+}
+@media (max-width: 900px) { .dd-stats { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 560px) { .dd-stats { grid-template-columns: repeat(2, 1fr); } }
+
+.dd-stat {
+    background: var(--dd-surface);
+    border: 1px solid var(--dd-border);
+    border-radius: var(--dd-radius);
+    box-shadow: var(--dd-shadow);
+    padding: 1rem 1rem .85rem;
+    position: relative;
+    overflow: hidden;
+}
+.dd-stat::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    border-radius: 99px 99px 0 0;
+}
+.dd-stat--blue::before   { background: var(--dd-blue); }
+.dd-stat--green::before  { background: var(--dd-green); }
+.dd-stat--amber::before  { background: var(--dd-amber); }
+.dd-stat--red::before    { background: var(--dd-red); }
+.dd-stat--purple::before { background: var(--dd-purple); }
+
+.dd-stat-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    margin-bottom: .6rem;
+}
+.dd-stat--blue   .dd-stat-icon { background: var(--dd-blue-bg);   color: var(--dd-blue); }
+.dd-stat--green  .dd-stat-icon { background: var(--dd-green-bg);  color: var(--dd-green); }
+.dd-stat--amber  .dd-stat-icon { background: var(--dd-amber-bg);  color: var(--dd-amber); }
+.dd-stat--red    .dd-stat-icon { background: var(--dd-red-bg);    color: var(--dd-red); }
+.dd-stat--purple .dd-stat-icon { background: var(--dd-purple-bg); color: var(--dd-purple); }
+
+.dd-stat-val {
+    font-size: 1.75rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    color: var(--dd-text);
+    font-family: var(--dd-font);
+}
+.dd-stat--purple .dd-stat-val { font-size: 1.3rem; font-family: var(--dd-mono); }
+.dd-stat-lbl {
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: var(--dd-muted);
+    margin-top: .2rem;
+}
+
+/* ── Main layout ─────────────────────────────────────────── */
+.dd-body {
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    gap: 1.25rem;
+    align-items: start;
+}
+@media (max-width: 960px) { .dd-body { grid-template-columns: 1fr; } }
+
+/* ── Records panel ───────────────────────────────────────── */
+.dd-panel {
+    background: var(--dd-surface);
+    border: 1px solid var(--dd-border);
+    border-radius: var(--dd-radius);
+    box-shadow: var(--dd-shadow);
+    overflow: hidden;
+}
+.dd-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: .9rem 1.25rem;
+    border-bottom: 1px solid var(--dd-border);
+}
+.dd-panel-title {
+    font-size: .9rem;
+    font-weight: 700;
+    color: var(--dd-text);
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+}
+.dd-count-badge {
+    font-size: .72rem;
+    font-weight: 700;
+    padding: .1rem .45rem;
+    border-radius: 99px;
+    background: var(--dd-border);
+    color: var(--dd-muted);
+    font-family: var(--dd-mono);
+}
+
+/* ── Records table ───────────────────────────────────────── */
+.dd-table-wrap { overflow-x: auto; }
+.dd-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: .855rem;
+}
+.dd-table thead th {
+    background: var(--dd-bg);
+    font-size: .7rem;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--dd-muted);
+    padding: .55rem 1rem;
+    text-align: left;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--dd-border);
+}
+.dd-table thead th:first-child { padding-left: 1.25rem; }
+.dd-table tbody tr {
+    border-bottom: 1px solid var(--dd-border);
+    transition: background .12s;
+}
+.dd-table tbody tr:last-child { border-bottom: none; }
+.dd-table tbody tr:hover { background: var(--dd-row-hover); }
+.dd-table td {
+    padding: .75rem 1rem;
+    vertical-align: middle;
+    color: var(--dd-text);
+}
+.dd-table td:first-child { padding-left: 1.25rem; }
+
+.dd-staff-cell {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+}
+.dd-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--dd-blue-bg);
+    color: var(--dd-blue);
+    font-size: .78rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    letter-spacing: 0;
+}
+.dd-staff-name {
+    font-weight: 600;
+    font-size: .875rem;
+    line-height: 1.2;
+}
+.dd-role-chip {
+    display: inline-block;
+    font-size: .68rem;
+    font-weight: 600;
+    padding: .1rem .4rem;
+    border-radius: 4px;
+    border: 1px solid var(--dd-border);
+    color: var(--dd-muted);
+    background: var(--dd-bg);
+    letter-spacing: .02em;
+    margin-top: .15rem;
+}
+.dd-time {
+    font-family: var(--dd-mono);
+    font-size: .855rem;
+    font-weight: 500;
+    color: var(--dd-text);
+}
+.dd-time--muted { color: var(--dd-muted2); font-style: italic; font-family: var(--dd-font); font-size: .8rem; }
+
+.dd-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: .28rem;
+    font-size: .75rem;
+    font-weight: 600;
+    padding: .22rem .6rem;
+    border-radius: 99px;
+    white-space: nowrap;
+}
+.dd-pill-green  { background: var(--dd-green-bg);  color: var(--dd-green); }
+.dd-pill-amber  { background: var(--dd-amber-bg);  color: var(--dd-amber); }
+.dd-pill-red    { background: var(--dd-red-bg);    color: var(--dd-red); }
+.dd-pill-blue   { background: var(--dd-blue-bg);   color: var(--dd-blue); }
+.dd-pill-purple { background: var(--dd-purple-bg); color: var(--dd-purple); }
+
+.dd-via-badge {
+    font-size: .72rem;
+    font-weight: 600;
+    padding: .18rem .5rem;
+    border-radius: 6px;
+    letter-spacing: .02em;
+}
+.dd-via-mobile  { background: var(--dd-blue-bg);  color: var(--dd-blue); }
+.dd-via-web     { background: var(--dd-border);    color: var(--dd-muted); }
+
+.dd-hours-cell { font-family: var(--dd-mono); font-size: .82rem; color: var(--dd-muted); }
+
+.dd-empty {
+    text-align: center;
+    padding: 3rem 1rem;
+    color: var(--dd-muted);
+}
+.dd-empty i { font-size: 2rem; opacity: .3; display: block; margin-bottom: .75rem; }
+.dd-empty p { font-size: .9rem; margin: 0; }
+
+/* ── Absent sidebar ──────────────────────────────────────── */
+.dd-absent-panel {
+    background: var(--dd-surface);
+    border: 1px solid var(--dd-border);
+    border-radius: var(--dd-radius);
+    box-shadow: var(--dd-shadow);
+    overflow: hidden;
+}
+.dd-absent-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: .9rem 1.1rem;
+    border-bottom: 1px solid var(--dd-border);
+    background: var(--dd-absent-bg);
+}
+.dd-absent-title {
+    font-size: .85rem;
+    font-weight: 700;
+    color: var(--dd-red);
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+}
+.dd-absent-badge {
+    font-size: .72rem;
+    font-weight: 700;
+    padding: .1rem .45rem;
+    border-radius: 99px;
+    background: var(--dd-red-bg);
+    color: var(--dd-red);
+    font-family: var(--dd-mono);
+}
+.dd-absent-list { padding: .5rem .75rem; }
+.dd-absent-item {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    padding: .55rem .35rem;
+    border-bottom: 1px solid var(--dd-border);
+}
+.dd-absent-item:last-child { border-bottom: none; }
+.dd-absent-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--dd-red-bg);
+    color: var(--dd-red);
+    font-size: .75rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.dd-absent-name {
+    font-size: .855rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--dd-text);
+}
+.dd-absent-role {
+    font-size: .72rem;
+    color: var(--dd-muted);
+    margin-top: .1rem;
+}
+.dd-all-present {
+    text-align: center;
+    padding: 2rem 1rem;
+    color: var(--dd-green);
+}
+.dd-all-present i { font-size: 1.8rem; display: block; margin-bottom: .5rem; }
+.dd-all-present p { font-size: .83rem; font-weight: 600; margin: 0; color: var(--dd-muted); }
+
+/* ── Future state ────────────────────────────────────────── */
+.dd-future-panel {
+    background: var(--dd-surface);
+    border: 1px solid var(--dd-border);
+    border-radius: var(--dd-radius);
+    padding: 2.5rem 1.5rem;
+    text-align: center;
+    color: var(--dd-muted);
+}
+.dd-future-panel i { font-size: 2rem; opacity: .3; display: block; margin-bottom: .75rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="dd-wrap">
+
+    <!-- Header -->
+    <div class="dd-header">
+        <div>
+            <a href="{% url 'attendance:calendar' %}" class="dd-back">
+                <i class="bi bi-arrow-left"></i> {% translate "Calendar" %}
+            </a>
+            <div class="dd-date-label">
+                {{ day_label }}
+                {% if is_today %}<span class="dd-today-badge">{% translate "Today" %}</span>{% endif %}
+            </div>
+        </div>
+        <div class="dd-nav">
+            <a href="{% url 'attendance:day_detail' %}?date={{ prev_day }}" class="dd-nav-btn">
+                <i class="bi bi-chevron-left"></i> {% translate "Prev" %}
+            </a>
+            {% if not is_today and not is_future %}
+                <a href="{% url 'attendance:day_detail' %}?date={{ next_day }}" class="dd-nav-btn">
+                    {% translate "Next" %} <i class="bi bi-chevron-right"></i>
+                </a>
+            {% elif not is_future %}
+                <span class="dd-nav-btn disabled">{% translate "Next" %} <i class="bi bi-chevron-right"></i></span>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Stat strip -->
+    <div class="dd-stats">
+        <div class="dd-stat dd-stat--blue">
+            <div class="dd-stat-icon"><i class="bi bi-box-arrow-in-right"></i></div>
+            <div class="dd-stat-val">{{ checked_in_count }}</div>
+            <div class="dd-stat-lbl">{% translate "Checked In" %}</div>
+        </div>
+        <div class="dd-stat dd-stat--green">
+            <div class="dd-stat-icon"><i class="bi bi-box-arrow-right"></i></div>
+            <div class="dd-stat-val">{{ checked_out_count }}</div>
+            <div class="dd-stat-lbl">{% translate "Checked Out" %}</div>
+        </div>
+        <div class="dd-stat dd-stat--amber">
+            <div class="dd-stat-icon"><i class="bi bi-alarm"></i></div>
+            <div class="dd-stat-val">{{ late_count }}</div>
+            <div class="dd-stat-lbl">{% translate "Late" %}</div>
+        </div>
+        <div class="dd-stat dd-stat--red">
+            <div class="dd-stat-icon"><i class="bi bi-lightning-charge"></i></div>
+            <div class="dd-stat-val">{{ overtime_count }}</div>
+            <div class="dd-stat-lbl">{% translate "Overtime" %}</div>
+        </div>
+        <div class="dd-stat dd-stat--purple">
+            <div class="dd-stat-icon"><i class="bi bi-clock-history"></i></div>
+            <div class="dd-stat-val">{{ total_work_display }}</div>
+            <div class="dd-stat-lbl">{% translate "Hours Worked" %}</div>
+        </div>
+    </div>
+
+    <!-- Body: records + absent sidebar -->
+    <div class="dd-body">
+
+        <!-- Attendance Records -->
+        <div class="dd-panel">
+            <div class="dd-panel-head">
+                <div class="dd-panel-title">
+                    <i class="bi bi-people" style="color:var(--dd-blue);"></i>
+                    {% translate "Attendance Records" %}
+                    <span class="dd-count-badge">{{ records|length }}</span>
+                </div>
+            </div>
+            {% if records %}
+            <div class="dd-table-wrap">
+                <table class="dd-table">
+                    <thead>
+                        <tr>
+                            <th>{% translate "Staff" context "group" %}</th>
+                            <th>{% translate "Shift" %}</th>
+                            <th>{% translate "Check In" %}</th>
+                            <th>{% translate "Check Out" %}</th>
+                            <th>{% translate "Hours" %}</th>
+                            <th>{% translate "Status" %}</th>
+                            <th>{% translate "Via" %}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for rec in records %}
+                        <tr>
+                            <td>
+                                <div class="dd-staff-cell">
+                                    <div class="dd-avatar">{{ rec.staff_name|slice:":1"|upper }}</div>
+                                    <div>
+                                        <div class="dd-staff-name">{{ rec.staff_name }}</div>
+                                        <div><span class="dd-role-chip">{{ rec.staff_role }}</span></div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td>
+                                {% if rec.shift_name %}
+                                    <span style="font-size:.82rem;color:var(--dd-muted);">{{ rec.shift_name }}</span>
+                                {% else %}
+                                    <span style="color:var(--dd-muted2);">—</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if rec.check_in != '—' %}
+                                    <span class="dd-time">{{ rec.check_in }}</span>
+                                {% else %}
+                                    <span class="dd-time--muted">—</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if rec.check_out != '—' %}
+                                    <span class="dd-time">{{ rec.check_out }}</span>
+                                {% else %}
+                                    <span class="dd-time--muted">{% translate "Still in" %}</span>
+                                {% endif %}
+                            </td>
+                            <td class="dd-hours-cell">{{ rec.work_display }}</td>
+                            <td>
+                                <div style="display:flex;flex-wrap:wrap;gap:.3rem;">
+                                    {% if rec.is_late %}
+                                        <span class="dd-status-pill dd-pill-amber">
+                                            <i class="bi bi-clock-history"></i>
+                                            {% translate "Late" %}{% if rec.late_minutes %} {% blocktranslate with n=rec.late_minutes %}+{{ n }}m{% endblocktranslate %}{% endif %}
+                                        </span>
+                                    {% else %}
+                                        <span class="dd-status-pill dd-pill-green">
+                                            <i class="bi bi-check-circle"></i> {% translate "On Time" %}
+                                        </span>
+                                    {% endif %}
+                                    {% if rec.is_overtime %}
+                                        <span class="dd-status-pill dd-pill-purple">
+                                            <i class="bi bi-lightning-charge"></i> {% translate "OT" %} {% blocktranslate with n=rec.overtime_minutes %}+{{ n }}m{% endblocktranslate %}
+                                        </span>
+                                    {% endif %}
+                                </div>
+                            </td>
+                            <td>
+                                {% if rec.check_in_via == 'mobile' %}
+                                    <span class="dd-via-badge dd-via-mobile"><i class="bi bi-phone me-1"></i>{% translate "Mobile" %}</span>
+                                {% else %}
+                                    <span class="dd-via-badge dd-via-web"><i class="bi bi-globe me-1"></i>{% translate "Web" %}</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="dd-empty">
+                <i class="bi bi-calendar-x"></i>
+                <p>{% translate "No attendance records for this day." %}</p>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Absent / Not checked in sidebar -->
+        {% if not is_future %}
+        <div class="dd-absent-panel">
+            <div class="dd-absent-head">
+                <div class="dd-absent-title">
+                    <i class="bi bi-person-x"></i>
+                    {% if is_today %}{% translate "Not Yet In" %}{% else %}{% translate "Did Not Attend" %}{% endif %}
+                </div>
+                {% if absent_staff %}
+                    <span class="dd-absent-badge">{{ absent_staff|length }}</span>
+                {% endif %}
+            </div>
+            {% if absent_staff %}
+            <div class="dd-absent-list">
+                {% for staff in absent_staff %}
+                <div class="dd-absent-item">
+                    <div class="dd-absent-avatar">
+                        {{ staff.get_full_name|default:staff.username|slice:":1"|upper }}
+                    </div>
+                    <div>
+                        <div class="dd-absent-name">{{ staff.get_full_name|default:staff.username }}</div>
+                        <div class="dd-absent-role">{% if staff.role %}{{ staff.role.name }}{% else %}{% translate "Staff" %}{% endif %}</div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="dd-all-present">
+                <i class="bi bi-patch-check-fill"></i>
+                <p>{% translate "All staff attended" %}</p>
+            </div>
+            {% endif %}
+        </div>
+        {% else %}
+        <div class="dd-future-panel">
+            <i class="bi bi-calendar-event"></i>
+            <p style="font-size:.88rem;margin:0;">{% translate "This day hasn't happened yet." %}</p>
+        </div>
+        {% endif %}
+
+    </div><!-- /.dd-body -->
+</div><!-- /.dd-wrap -->
+{% endblock %}

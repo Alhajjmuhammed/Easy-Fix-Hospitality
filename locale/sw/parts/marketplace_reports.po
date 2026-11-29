@@ -1,0 +1,22 @@
+# Kiswahili: sales report, money per payment method (EasyFix Marketplace add-on)
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Money collected by payment method"
+msgstr "Pesa iliyokusanywa kwa njia ya malipo"
+
+msgid "%(n)s payment"
+msgid_plural "%(n)s payments"
+msgstr[0] "Malipo %(n)s"
+msgstr[1] "Malipo %(n)s"
+
+msgid "Sales Channel"
+msgstr "Njia ya mauzo"
+
+msgid "All Channels"
+msgstr "Njia zote"
+
+msgid "In-store"
+msgstr "Ndani ya mgahawa"

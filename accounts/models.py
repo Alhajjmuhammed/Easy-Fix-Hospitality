@@ -1,9 +1,13 @@
+import logging
 from django.contrib.auth.models import AbstractUser
-from django.db import models
+from django.db import models, transaction
 from django.core.exceptions import PermissionDenied
 from django.utils import timezone
+from django.utils.functional import cached_property
 from decimal import Decimal
 from datetime import date, timedelta
+
+logger = logging.getLogger(__name__)
 
 
 def get_owner_filter(user):
@@ -40,12 +44,14 @@ class Role(models.Model):
         ('main_owner', 'Main Owner'),  # Can manage multiple restaurants/branches
         ('branch_owner', 'Branch Owner'),  # Manages specific branch under main owner
         ('owner', 'Owner'),  # Legacy role - kept for backward compatibility
+        ('manager', 'Manager'),  # Senior staff with full operational access
         ('customer_care', 'Customer Care'),
         ('kitchen', 'Kitchen'),
         ('bar', 'Bar'),
         ('buffet', 'Buffet'),
         ('service', 'Service'),
         ('cashier', 'Cashier'),
+        ('delivery_rider', 'Delivery Rider'),
         ('customer', 'Customer'),
     ]
     
@@ -57,10 +63,10 @@ class Role(models.Model):
         return self.get_name_display()
 
 class User(AbstractUser):
-    role = models.ForeignKey(Role, on_delete=models.CASCADE, null=True, blank=True)
+    role = models.ForeignKey(Role, on_delete=models.PROTECT, null=True, blank=True)
     # Owner relationship - customers and staff belong to an owner
-    owner = models.ForeignKey('self', on_delete=models.CASCADE, null=True, blank=True, 
-                             related_name='owned_users', limit_choices_to={'role__name': 'owner'})
+    owner = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, 
+                             related_name='owned_users', limit_choices_to={'role__name__in': ['owner', 'main_owner', 'branch_owner']})
     # Restaurant information for owners
     restaurant_name = models.CharField(max_length=200, blank=True, 
                                      help_text="Name of the restaurant (for owners only)")
@@ -138,10 +144,29 @@ class User(AbstractUser):
                                           help_text="Specific printer name for Service Order Tickets (leave blank for auto-detect)")
     receipt_printer_name = models.CharField(max_length=200, blank=True, null=True,
                                           help_text="Specific printer name for Payment Receipts (leave blank for auto-detect)")
-    
+    route_receipt_by_station = models.BooleanField(
+        default=False,
+        help_text=(
+            "When ON, bills and receipts for single-station orders print at "
+            "that station's printer. Leave OFF for restaurants with one cashier."
+        )
+    )
+
     phone_number = models.CharField(max_length=15, blank=True)
     address = models.TextField(blank=True)
     is_active_staff = models.BooleanField(default=True)
+    # Mobile push notification token (Expo push token for customer notifications)
+    expo_push_token = models.CharField(max_length=200, blank=True, null=True)
+    # Language this person chose (web, app, push notifications and SMS): 'en' or 'sw'
+    language = models.CharField(max_length=5, default='en', choices=[('en', 'English'), ('sw', 'Kiswahili')])
+    # Custom role assigned to this staff member (overrides built-in role permissions)
+    custom_role = models.ForeignKey(
+        'CustomRole',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='assigned_users',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
@@ -152,7 +177,87 @@ class User(AbstractUser):
     
     def is_administrator(self):
         return self.role and self.role.name == 'administrator'
-    
+
+    def is_admin_staff(self):
+        return self.role and self.role.name == 'admin_staff'
+
+    def has_admin_perm(self, section, action='view'):
+        if self.is_administrator():
+            return True
+        if not self.is_admin_staff():
+            return False
+        try:
+            perm = self.admin_section_permissions.get(section=section)
+            return bool(getattr(perm, f'can_{action}', False))
+        except Exception:
+            return False
+
+    @property
+    def admin_visible_sections(self):
+        """Returns the set of section keys this user can view — used in templates."""
+        _all = {'dashboard', 'restaurants', 'users', 'statistics', 'orders',
+                'categories', 'products', 'tables', 'riders'}
+        if self.is_administrator():
+            return _all
+        if self.is_admin_staff():
+            return set(p.section for p in self.admin_section_permissions.filter(can_view=True))
+        return set()
+
+    @cached_property
+    def visible_features(self):
+        """Returns the set of feature slugs this user can access — for sidebar/template use.
+
+        Cached on the instance (one computation per request.user): templates read it
+        inside loops, and as a plain property it ran 3 queries per call.  Nothing in
+        a request changes the *requesting* user's own permissions and then re-reads
+        them; if that is ever needed, `self.__dict__.pop('visible_features', None)`."""
+        if (self.is_administrator() or self.is_owner() or
+                self.is_main_owner() or self.is_branch_owner()):
+            try:
+                from accounts.models import Feature
+                slugs = set(Feature.objects.values_list('slug', flat=True))
+            except Exception:
+                return set()
+        else:
+            slugs = set()
+            try:
+                from accounts.permissions_defaults import DEFAULT_ROLE_FEATURES
+                role_name = self.role.name if self.role else ''
+                # Custom role overrides everything else (mirrors has_feature priority)
+                if self.custom_role_id:
+                    slugs = set(self.custom_role.features.values_list('slug', flat=True))
+                elif self.owner:
+                    rps = RolePermissionSet.objects.filter(owner=self.owner, role_name=role_name).first()
+                    if rps:
+                        slugs = set(rps.features.values_list('slug', flat=True))
+                    else:
+                        slugs = set(DEFAULT_ROLE_FEATURES.get(role_name, []))
+                else:
+                    slugs = set(DEFAULT_ROLE_FEATURES.get(role_name, []))
+            except Exception:
+                pass
+
+        # Subtract features disabled at restaurant level.
+        # Wrapped in atomic() so a DB error rolls back cleanly without
+        # corrupting the outer transaction (e.g. if join table is missing).
+        try:
+            feat_owner = self if self.is_owner() else self.owner
+            if feat_owner:
+                from django.db import transaction as _tx
+                with _tx.atomic():
+                    # Branches inherit the MAIN restaurant's module restrictions.
+                    sub_owner = self._subscription_owner() or feat_owner
+                    disabled = set(sub_owner.subscription.disabled_features.values_list('slug', flat=True))
+                slugs -= disabled
+        except Exception:
+            pass
+
+        return slugs
+
+    def is_admin(self):
+        """Alias for is_administrator() for template compatibility"""
+        return self.is_administrator()
+
     def is_main_owner(self):
         return self.role and self.role.name == 'main_owner'
     
@@ -184,6 +289,12 @@ class User(AbstractUser):
     
     def is_cashier(self):
         return self.role and self.role.name == 'cashier'
+
+    def is_delivery_rider(self):
+        return self.role and self.role.name == 'delivery_rider'
+
+    def is_manager(self):
+        return self.role and self.role.name == 'manager'
     
     def is_customer(self):
         return self.role and self.role.name == 'customer'
@@ -193,6 +304,25 @@ class User(AbstractUser):
         if self.is_any_owner():
             return self
         return self.owner
+
+    def _subscription_owner(self):
+        """
+        The owner account whose RestaurantSubscription governs this user: the user's
+        owner, except that a branch owner (and branch staff) answer to the MAIN owner of
+        the branch. Cached on the instance (request.user is rebuilt every request).
+        """
+        if hasattr(self, '_sub_owner_cache'):
+            return self._sub_owner_cache
+        owner = self.get_owner()
+        result = owner
+        if owner is not None and owner.is_branch_owner():
+            from restaurant.models_restaurant import Restaurant
+            branch = (Restaurant.objects.filter(branch_owner=owner, is_main_restaurant=False)
+                      .select_related('main_owner').first())
+            if branch is not None and branch.main_owner_id and branch.main_owner_id != owner.pk:
+                result = branch.main_owner
+        self._sub_owner_cache = result
+        return result
     
     def get_accessible_restaurants(self):
         """Get restaurants this user can access"""
@@ -237,6 +367,7 @@ class User(AbstractUser):
                 return main_restaurant.subscription_plan == 'PRO'
             return False
         except Exception:
+            logger.exception('has_pro_plan_access check failed for user %s', self)
             return False
     
     def can_access_branch_features(self):
@@ -308,7 +439,8 @@ class User(AbstractUser):
                     }
             
             return None
-        except Exception as e:
+        except Exception:
+            logger.exception('get_user_restaurant_info failed for user %s', self)
             return None
     
     def get_restaurant_name(self, request=None):
@@ -389,6 +521,64 @@ class User(AbstractUser):
         except (TypeError, ValueError):
             return f"{symbol}0.00"
     
+    def has_feature(self, slug):
+        """Check if this user has access to a specific feature.
+
+        Priority order:
+        1. Administrators always have full access.
+        2. Restaurant-level module restriction (blocks owners AND staff if disabled).
+        3. Owners have full access to any non-disabled feature.
+        4. Custom role features (if the user has one assigned).
+        5. Restaurant-level RolePermissionSet (if configured by owner/admin).
+        6. Default built-in role features from permissions_defaults.py.
+        """
+        if self.is_administrator():
+            return True
+
+        # Restaurant-level module restriction — applies to everyone including owners.
+        # Use a savepoint so a DB error (e.g. table missing) rolls back cleanly
+        # without corrupting the outer transaction.
+        owner = self if self.is_owner() else self.get_owner()
+        if owner:
+            try:
+                from django.db import transaction as _tx
+                with _tx.atomic():
+                    # Branches inherit the MAIN restaurant's module restrictions.
+                    sub_owner = self._subscription_owner()
+                    if sub_owner and sub_owner.subscription.disabled_features.filter(slug=slug).exists():
+                        return False
+            except Exception:
+                pass  # No subscription record, or table not yet migrated — no restriction
+
+        if self.is_owner():
+            return True
+
+        if not owner:
+            return self._default_has_feature(slug)
+
+        # Custom role overrides everything else for this user
+        if self.custom_role_id:
+            return self.custom_role.features.filter(slug=slug).exists()
+
+        # Check restaurant-level permission set for this role
+        role_name = self.role.name if self.role else None
+        if role_name:
+            try:
+                rps = RolePermissionSet.objects.get(owner=owner, role_name=role_name)
+                return rps.features.filter(slug=slug).exists()
+            except RolePermissionSet.DoesNotExist:
+                pass
+
+        return self._default_has_feature(slug)
+
+    def _default_has_feature(self, slug):
+        """Fallback: use the hardcoded default feature list for this role."""
+        from accounts.permissions_defaults import DEFAULT_ROLE_FEATURES
+        role_name = self.role.name if self.role else None
+        if not role_name:
+            return False
+        return slug in DEFAULT_ROLE_FEATURES.get(role_name, [])
+
     def generate_qr_code(self):
         """Generate unique QR code for restaurant"""
         import uuid
@@ -409,6 +599,30 @@ class User(AbstractUser):
         return None
     
     def save(self, *args, **kwargs):
+        # Allow bypassing validation for system operations (migrations, fixtures, etc.)
+        skip_role_validation = kwargs.pop('skip_role_validation', False)
+        
+        # Validate role changes for security (unless explicitly bypassed)
+        if not skip_role_validation and self.pk:
+            try:
+                original = User.objects.get(pk=self.pk)
+                
+                # Check if role is changing to an owner role
+                if original.role != self.role and self.role and self.role.name in ['main_owner', 'branch_owner', 'owner']:
+                    # This is a role escalation - log it for security audit
+                    import logging
+                    logger = logging.getLogger(__name__)
+                    logger.warning(
+                        f'SECURITY: Role escalation detected - User {self.username} (ID: {self.pk}) '
+                        f'role changed from {original.role.name if original.role else "None"} to {self.role.name}. '
+                        f'Ensure this is authorized. Use skip_role_validation=True flag to bypass if intentional.'
+                    )
+                    
+                    # Note: We log but don't block here to avoid breaking existing functionality
+                    # View-level validation should handle the actual blocking
+            except User.DoesNotExist:
+                pass  # New user, no validation needed
+        
         # Owners don't have an owner (they are the owner)
         if self.is_owner():
             self.owner = None
@@ -451,9 +665,9 @@ class RestaurantSubscription(models.Model):
     # Core subscription fields
     restaurant_owner = models.OneToOneField(
         User, 
-        on_delete=models.CASCADE, 
+        on_delete=models.PROTECT, 
         related_name='subscription',
-        limit_choices_to={'role__name': 'owner'}
+        limit_choices_to={'role__name__in': ['owner', 'main_owner', 'branch_owner']}
     )
     
     # Subscription period management
@@ -527,6 +741,15 @@ class RestaurantSubscription(models.Model):
     )
     
     # Audit fields
+    # Features disabled at the restaurant level — blocked for everyone including the owner.
+    # Empty = all features available (default, fully backward-compatible).
+    disabled_features = models.ManyToManyField(
+        'Feature',
+        blank=True,
+        related_name='restricted_subscriptions',
+        help_text='Features the system admin has disabled for this restaurant.',
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     created_by = models.ForeignKey(
@@ -601,77 +824,143 @@ class RestaurantSubscription(models.Model):
     
     def extend_subscription(self, days=30, extend_by_admin=False):
         """Extend subscription by specified days"""
-        self.subscription_end_date += timedelta(days=days)
-        
-        if extend_by_admin:
-            self.subscription_status = 'active'
-            self.is_blocked_by_admin = False
-            
-        # Update next billing date
-        if self.next_billing_date:
-            self.next_billing_date += timedelta(days=days)
-        
-        self.save()
+        with transaction.atomic():
+            locked = self.__class__.objects.select_for_update(of=('self',)).get(pk=self.pk)
+            locked.subscription_end_date += timedelta(days=days)
+            if extend_by_admin:
+                locked.subscription_status = 'active'
+                locked.is_blocked_by_admin = False
+            if locked.next_billing_date:
+                locked.next_billing_date += timedelta(days=days)
+            fields = ['subscription_end_date', 'next_billing_date']
+            if extend_by_admin:
+                fields += ['subscription_status', 'is_blocked_by_admin']
+            locked.save(update_fields=fields)
     
     def block_restaurant(self, reason="Blocked by administrator", blocked_by=None):
         """Block restaurant access"""
-        self.is_blocked_by_admin = True
-        self.block_reason = reason
-        self.subscription_status = 'blocked'
-        
-        # Block all related users
-        self.restaurant_owner.is_active = False
-        self.restaurant_owner.save()
-        
-        # Block all staff under this owner
-        staff_users = self.restaurant_owner.owned_users.all()
-        staff_users.update(is_active=False)
-        
-        self.save()
-        
-        # Log the action
-        SubscriptionLog.objects.create(
-            subscription=self,
-            action='blocked',
-            description=f"Restaurant blocked: {reason}",
-            old_status=self.subscription_status,
-            new_status='blocked',
-            performed_by=blocked_by
-        )
+        with transaction.atomic():
+            locked = self.__class__.objects.select_for_update(of=('self',)).get(pk=self.pk)
+            old_status = locked.subscription_status
+            # Sync self from the fresh locked row to avoid operating on stale data
+            self.subscription_status = locked.subscription_status
+            self.is_blocked_by_admin = locked.is_blocked_by_admin
+            self.is_blocked_by_admin = True
+            self.block_reason = reason
+            self.subscription_status = 'blocked'
+
+            # Block the owner, all staff and linked customer accounts under this owner —
+            # use locked to avoid stale FK traversal. Whom we switch off is remembered so
+            # unblocking/renewing restores exactly them (not staff disabled on purpose).
+            locked._suspend_users('blocked')
+
+            self.save(update_fields=['is_blocked_by_admin', 'block_reason', 'subscription_status'])
+
+            # Log the action
+            SubscriptionLog.objects.create(
+                subscription=self,
+                action='blocked',
+                description=f"Restaurant blocked: {reason}",
+                old_status=old_status,
+                new_status='blocked',
+                performed_by=blocked_by
+            )
     
     def unblock_restaurant(self, unblocked_by=None):
         """Unblock restaurant access"""
-        old_status = self.subscription_status
-        
-        self.is_blocked_by_admin = False
-        self.block_reason = ""
-        
-        # Admin can unblock regardless of subscription period validity
-        # If subscription period is valid, make it active; otherwise keep current status
-        if self.is_subscription_period_valid():
-            self.subscription_status = 'active'
-        
-        # Always reactivate users when admin unblocks (admin override)
-        # Unblock owner
-        self.restaurant_owner.is_active = True
-        self.restaurant_owner.save()
-        
-        # Unblock all staff under this owner
-        staff_users = self.restaurant_owner.owned_users.all()
-        staff_users.update(is_active=True)
-        
-        self.save()
-        
-        # Log the action
-        SubscriptionLog.objects.create(
-            subscription=self,
-            action='unblocked',
-            description="Restaurant unblocked by administrator",
-            old_status=old_status,
-            new_status=self.subscription_status,
-            performed_by=unblocked_by
-        )
+        with transaction.atomic():
+            locked = self.__class__.objects.select_for_update(of=('self',)).get(pk=self.pk)
+            old_status = locked.subscription_status
+
+            self.is_blocked_by_admin = False
+            self.block_reason = ""
+
+            # Admin can unblock regardless of subscription period validity.
+            # Use the locked (fresh) date fields for the validity decision.
+            # Always sync status from locked first — self may be stale.
+            self.subscription_status = locked.subscription_status
+            today = date.today()
+            grace_end = locked.subscription_end_date + timedelta(days=locked.grace_period_days)
+            if locked.subscription_start_date <= today <= grace_end:
+                self.subscription_status = 'active'
+
+            # Always reactivate users when admin unblocks (admin override): the accounts
+            # the block/expiry switched off — staff the owner disabled stay disabled.
+            locked.reactivate_suspended_users()
+            # Unblock owner
+            self.restaurant_owner.is_active = True
+            self.restaurant_owner.save(update_fields=['is_active'])
+
+            self.save(update_fields=['is_blocked_by_admin', 'block_reason', 'subscription_status'])
+
+            # Log the action
+            SubscriptionLog.objects.create(
+                subscription=self,
+                action='unblocked',
+                description="Restaurant unblocked by administrator",
+                old_status=old_status,
+                new_status=self.subscription_status,
+                performed_by=unblocked_by
+            )
     
+    # Which accounts an expiry/block switched off is remembered without a migration, in
+    # an AuditLog row (existing JSON field) per suspension. Restoring flips target_model
+    # so each record is used once.
+    SUSPENSION_TARGET = 'RestaurantSubscription.suspension'
+    SUSPENSION_RESTORED = 'RestaurantSubscription.suspension.restored'
+
+    def _suspended_scope(self):
+        """Accounts an expiry/block switches off: the owner and every account under it."""
+        owner_id = self.restaurant_owner_id
+        # Customers are never switched off (older customer accounts may still carry an owner)
+        return User.objects.filter(models.Q(pk=owner_id) | models.Q(owner_id=owner_id)).exclude(
+            role__name='customer')
+
+    def _suspend_users(self, reason):
+        """Deactivate the still-active accounts in scope and record exactly whom."""
+        ids = list(self._suspended_scope().filter(is_active=True).values_list('pk', flat=True))
+        if ids:
+            User.objects.filter(pk__in=ids).update(is_active=False)
+            AuditLog.objects.create(
+                event_type='staff_deactivated',
+                username='system',
+                description=f"Accounts deactivated: subscription {reason}",
+                extra_data={'user_ids': ids, 'reason': reason},
+                target_model=self.SUSPENSION_TARGET,
+                target_id=str(self.pk),
+            )
+        if self.restaurant_owner_id in ids:
+            self.restaurant_owner.is_active = False
+        return ids
+
+    def reactivate_suspended_users(self):
+        """
+        Switch back on the accounts that an expiry/block switched off (as recorded).
+        Branch owners/branch staff are never switched off by it (the subscription
+        middleware blocks them via the main owner), so they need nothing here.
+        Accounts that were already inactive at that moment (e.g. staff the owner disabled on purpose) stay off.
+        Suspensions from before the ids were recorded fall back to the owner and all the
+        accounts under it (the old behaviour).
+        """
+        logs = AuditLog.objects.filter(target_model=self.SUSPENSION_TARGET, target_id=str(self.pk))
+        ids = set()
+        for extra in logs.values_list('extra_data', flat=True):
+            for pk in (extra or {}).get('user_ids', []) if isinstance(extra, dict) else []:
+                try:
+                    ids.add(int(pk))
+                except (TypeError, ValueError):
+                    pass
+        if ids:
+            User.objects.filter(pk__in=ids).update(is_active=True)
+            logs.update(target_model=self.SUSPENSION_RESTORED)
+        elif not User.objects.filter(pk=self.restaurant_owner_id, is_active=True).exists():
+            # Legacy suspension (no record): owner + everyone under it.
+            ids = set(self._suspended_scope().filter(is_active=False).values_list('pk', flat=True))
+            self._suspended_scope().update(is_active=True)
+        if self.restaurant_owner_id in ids:
+            self.restaurant_owner.is_active = True
+        return ids
+
     def is_subscription_period_valid(self):
         """Check if subscription period is valid (ignoring block status)"""
         today = date.today()
@@ -684,43 +973,46 @@ class RestaurantSubscription(models.Model):
     
     def update_subscription_status(self):
         """Update subscription status based on current date"""
-        today = date.today()
-        old_status = self.subscription_status
-        
-        # Don't change status if blocked by admin
-        if self.is_blocked_by_admin:
-            return
-        
-        # Check if subscription hasn't started yet
-        if today < self.subscription_start_date:
-            # Keep current status if before start date
-            return
-        
-        # Check if subscription has expired
-        if today > self.subscription_end_date:
-            grace_end_date = self.subscription_end_date + timedelta(days=self.grace_period_days)
-            
-            if today > grace_end_date:
-                # Fully expired, block access
-                self.subscription_status = 'expired'
-                self.restaurant_owner.is_active = False
-                self.restaurant_owner.save()
-                
-                # Block all staff
-                staff_users = self.restaurant_owner.owned_users.all()
-                staff_users.update(is_active=False)
-                
-                self.save()
-                
-                # Log the expiration
-                SubscriptionLog.objects.create(
-                    subscription=self,
-                    action='expired',
-                    description="Subscription expired and access blocked",
-                    old_status=old_status,
-                    new_status='expired'
-                )
-            # else: in grace period, keep status as 'active'
+        with transaction.atomic():
+            locked = self.__class__.objects.select_for_update(of=('self',)).select_related('restaurant_owner').get(pk=self.pk)
+            today = date.today()
+            old_status = locked.subscription_status
+
+            # Fast-path: already expired and owner deactivated — nothing left to do.
+            # Without this guard every authenticated request creates a duplicate SubscriptionLog row.
+            if locked.subscription_status == 'expired' and not locked.restaurant_owner.is_active:
+                return
+
+            # Don't change status if blocked by admin
+            if locked.is_blocked_by_admin:
+                return
+
+            # Check if subscription hasn't started yet
+            if today < locked.subscription_start_date:
+                # Keep current status if before start date
+                return
+
+            # Check if subscription has expired
+            if today > locked.subscription_end_date:
+                grace_end_date = locked.subscription_end_date + timedelta(days=locked.grace_period_days)
+
+                if today > grace_end_date:
+                    # Fully expired, block access: owner and all staff (remembered, so a
+                    # renewal can switch exactly these accounts back on)
+                    self.subscription_status = 'expired'
+                    locked._suspend_users('expired')
+
+                    self.save(update_fields=['subscription_status'])
+
+                    # Log the expiration
+                    SubscriptionLog.objects.create(
+                        subscription=self,
+                        action='expired',
+                        description="Subscription expired and access blocked",
+                        old_status=old_status,
+                        new_status='expired'
+                    )
+                # else: in grace period, keep status as 'active'
         
     def get_subscription_info(self):
         """Get comprehensive subscription information"""
@@ -744,6 +1036,99 @@ class RestaurantSubscription(models.Model):
         }
         
         return info
+
+
+class Feature(models.Model):
+    """A named capability that can be granted or revoked per restaurant/role."""
+
+    CATEGORY_CHOICES = [
+        ('orders', 'Orders'),
+        ('payments', 'Payments'),
+        ('station', 'Station Dashboards'),
+        ('menu', 'Menu Management'),
+        ('staff', 'Staff'),
+        ('reports', 'Reports'),
+        ('operations', 'Operations'),
+    ]
+
+    slug = models.CharField(max_length=50, unique=True)
+    name = models.CharField(max_length=100)
+    description = models.CharField(max_length=255, blank=True)
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default='operations')
+
+    class Meta:
+        ordering = ['category', 'name']
+        verbose_name = 'Feature'
+        verbose_name_plural = 'Features'
+
+    def __str__(self):
+        return self.name
+
+
+class RolePermissionSet(models.Model):
+    """Per-restaurant, per-role feature set. Overrides the built-in defaults for one role."""
+
+    BUILT_IN_ROLES = [
+        ('manager', 'Manager'),
+        ('customer_care', 'Customer Care'),
+        ('kitchen', 'Kitchen'),
+        ('bar', 'Bar'),
+        ('buffet', 'Buffet'),
+        ('service', 'Service'),
+        ('cashier', 'Cashier'),
+        ('delivery_rider', 'Delivery Rider'),
+    ]
+
+    owner = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='role_permission_sets',
+        limit_choices_to={'role__name__in': ['owner', 'main_owner', 'branch_owner']},
+    )
+    role_name = models.CharField(max_length=20, choices=BUILT_IN_ROLES)
+    features = models.ManyToManyField(Feature, blank=True, related_name='role_sets')
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='permission_set_updates',
+    )
+
+    class Meta:
+        unique_together = [('owner', 'role_name')]
+        verbose_name = 'Role Permission Set'
+        verbose_name_plural = 'Role Permission Sets'
+        ordering = ['owner', 'role_name']
+
+    def __str__(self):
+        return f'{self.owner.restaurant_name or self.owner.username} — {self.get_role_name_display()}'
+
+
+class CustomRole(models.Model):
+    """A fully custom role created by a restaurant owner with any combination of features."""
+
+    owner = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='custom_roles',
+        limit_choices_to={'role__name__in': ['owner', 'main_owner', 'branch_owner']},
+    )
+    name = models.CharField(max_length=100)
+    description = models.CharField(max_length=255, blank=True)
+    features = models.ManyToManyField(Feature, blank=True, related_name='custom_roles')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [('owner', 'name')]
+        verbose_name = 'Custom Role'
+        verbose_name_plural = 'Custom Roles'
+        ordering = ['owner', 'name']
+
+    def __str__(self):
+        return f'{self.owner.restaurant_name or self.owner.username} — {self.name}'
 
 
 class AuditLog(models.Model):
@@ -870,7 +1255,7 @@ class SubscriptionLog(models.Model):
     
     subscription = models.ForeignKey(
         RestaurantSubscription,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name='logs'
     )
     
@@ -900,3 +1285,36 @@ class SubscriptionLog(models.Model):
     
     def __str__(self):
         return f"{self.subscription} - {self.get_action_display()}"
+
+
+class AdminSectionPermission(models.Model):
+    SECTIONS = [
+        ('dashboard',   'Dashboard'),
+        ('restaurants', 'Restaurants'),
+        ('users',       'User Management'),
+        ('statistics',  'Statistics'),
+        ('orders',      'Orders'),
+        ('categories',  'Categories'),
+        ('products',    'Products'),
+        ('tables',      'Tables'),
+        ('riders',      'Delivery Riders'),
+    ]
+
+    staff = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.CASCADE,
+        related_name='admin_section_permissions',
+        limit_choices_to={'role__name': 'admin_staff'},
+    )
+    section    = models.CharField(max_length=30, choices=SECTIONS)
+    can_view   = models.BooleanField(default=False)
+    can_create = models.BooleanField(default=False)
+    can_edit   = models.BooleanField(default=False)
+    can_delete = models.BooleanField(default=False)
+
+    class Meta:
+        unique_together = [('staff', 'section')]
+        verbose_name = 'Admin Section Permission'
+
+    def __str__(self):
+        return f'{self.staff.username} — {self.section}'

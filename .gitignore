@@ -59,6 +59,32 @@ verify_*.py
 diagnose_*.py
 *_check.py
 
+# Local development tools and audit scripts
+dev_tools/
+
+# Node / mobile app (React Native client)
+node_modules/
+
+# Mobile app build artifacts (source is tracked)
+mobile_app/.expo/
+mobile_app/android/
+mobile_app/ios/
+
+# Local temp scripts
+_browser_live_test.py
+_final_deep_test.py
+test_export.pdf
+
+# Local batch scripts (Windows dev only)
+START_SERVER.bat
+STOP_OLD_SERVER.bat
+SETUP_DEMO_DATA.bat
+
+# Local markdown docs
+PROMOTIONAL_PRICING_PROOF.md
+QUICKSTART.md
+ROLE_HIERARCHY_GUIDE.md
+
 # Build artifacts
 print_client/build/
 print_client/dist/

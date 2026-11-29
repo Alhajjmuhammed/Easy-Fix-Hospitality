@@ -1,0 +1,144 @@
+{% load i18n %}
+{% translate "Mobile money" as t_mm_title %}
+{% translate "Phone number" as t_mm_phone %}
+{% translate "Customer mobile money number" as t_mm_phone_label %}
+{% translate "Mobile network" as t_mm_network %}
+{% translate "Send payment request" as t_mm_send %}
+{% translate "M-Pesa takes whole amounts only." as t_mm_whole %}
+{% translate "The customer must open this link to approve:" as t_mm_open_link %}
+{% translate "Request sent to {phone}. Waiting for the customer to enter their PIN…" as t_mm_sent %}
+{% translate "Still not confirmed. It will be recorded automatically if the customer pays." as t_mm_not_confirmed %}
+{% translate "Paid, but more than was due: {message}" as t_mm_overpaid %}
+{% translate "Paid — receipt {receipt}." as t_mm_paid_receipt %}
+{% translate "Paid." as t_mm_paid %}
+{% translate "You can try again." as t_mm_try_again %}
+{% translate "Sending…" as t_mm_sending %}
+{% translate "Connection error. Please try again." as t_mm_conn_error %}
+<script>
+/* Mobile money box: phone (+ network) → send PIN prompt → follow the status until paid / failed.
+   mountMobileMoney(container, {startUrl, statusUrl: id => url, amount, currencySymbol, onPaid}) */
+function mountMobileMoney(container, opts) {
+    if (!container) return;
+    // A box from an earlier order in the same modal must stop following its request
+    if (container._mmStop) container._mmStop();
+    let stopped = false;
+    container._mmStop = () => { stopped = true; clearTimeout(timer); };
+    let timer = null;
+    const csrf = (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) || [])[1] || '';
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+    fetch(opts.startUrl, { credentials: 'same-origin' })
+        .then(r => r.ok ? r.json() : null)
+        .then(info => {
+            if (!info || !info.enabled) return;
+            container.innerHTML = '';
+            const box = el('div', 'border rounded p-2 small');
+            const title = el('div', 'fw-semibold mb-1');
+            title.innerHTML = '<i class="fas fa-mobile-alt me-1"></i>';
+            title.appendChild(document.createTextNode("{{ t_mm_title|escapejs }}" + ' (' + info.provider + ')'));
+            box.appendChild(title);
+            const row = el('div', 'd-flex gap-1 flex-wrap align-items-center');
+            const phone = el('input', 'form-control form-control-sm');
+            phone.type = 'tel'; phone.style.maxWidth = '170px'; phone.placeholder = "{{ t_mm_phone|escapejs }}";
+            phone.setAttribute('aria-label', "{{ t_mm_phone_label|escapejs }}");
+            phone.value = info.customer_phone || '';
+            row.appendChild(phone);
+            let network = null;
+            if (info.networks && info.networks.length) {
+                network = el('select', 'form-select form-select-sm');
+                network.style.maxWidth = '120px';
+                network.setAttribute('aria-label', "{{ t_mm_network|escapejs }}");
+                info.networks.forEach(n => { const o = el('option', '', n); o.value = n; network.appendChild(o); });
+                row.appendChild(network);
+            }
+            const btn = el('button', 'btn btn-sm btn-success', "{{ t_mm_send|escapejs }}");
+            btn.type = 'button';
+            row.appendChild(btn);
+            box.appendChild(row);
+            const status = el('div', 'mt-1');
+            box.appendChild(status);
+            if (info.whole_amounts_only) box.appendChild(el('div', 'text-muted', "{{ t_mm_whole|escapejs }}"));
+            container.appendChild(box);
+
+            const show = (text, cls) => { status.className = 'mt-1 ' + (cls || ''); status.textContent = text; };
+            const follow = (charge) => {
+                const startedAt = Date.now();
+                if (charge.redirect_url) {
+                    status.innerHTML = '';
+                    status.appendChild(el('div', '', "{{ t_mm_open_link|escapejs }}"));
+                    const a = el('a', '', charge.redirect_url);
+                    a.href = charge.redirect_url; a.target = '_blank'; a.rel = 'noopener';
+                    status.appendChild(a);
+                } else if (charge.warning) {
+                    show(charge.warning, 'text-warning');
+                } else {
+                    show("{{ t_mm_sent|escapejs }}".replace('{phone}', () => charge.phone), 'text-primary');
+                }
+                const poll = () => {
+                    if (stopped) return;
+                    if (Date.now() - startedAt > 25 * 60 * 1000) {     // stop following; the server keeps checking
+                        btn.disabled = false;
+                        show("{{ t_mm_not_confirmed|escapejs }}", 'text-warning');
+                        return;
+                    }
+                    fetch(opts.statusUrl(charge.id), { credentials: 'same-origin' })
+                        .then(r => {
+                            if (r.status >= 400 && r.status < 500) { stopped = true; throw new Error('stop'); }
+                            return r.json();
+                        })
+                        .then(c => {
+                            if (stopped) return;
+                            if (c.status === 'pending') { timer = setTimeout(poll, 4000); return; }
+                            if (c.status === 'unknown' && c.still_open !== false) {
+                                // No answer from M-Pesa yet: its callback can still settle it, so keep watching
+                                show(c.status_display + '.', 'text-warning');
+                                timer = setTimeout(poll, 6000);
+                                return;
+                            }
+                            btn.disabled = false;
+                            if (c.status === 'successful') {
+                                if (c.needs_refund) {
+                                    show("{{ t_mm_overpaid|escapejs }}".replace('{message}', () => c.message), 'text-danger fw-semibold');
+                                    return;                    // let the cashier read it: no automatic reload
+                                }
+                                show(c.receipt ? "{{ t_mm_paid_receipt|escapejs }}".replace('{receipt}', () => c.receipt) : "{{ t_mm_paid|escapejs }}", 'text-success fw-semibold');
+                                if (opts.onPaid) opts.onPaid(c);
+                            } else {
+                                show(c.status_display + (c.message ? ': ' + c.message : '') + '. ' + "{{ t_mm_try_again|escapejs }}", 'text-danger');
+                            }
+                        })
+                        .catch(() => { if (!stopped) timer = setTimeout(poll, 6000); else { btn.disabled = false; } });
+                };
+                timer = setTimeout(poll, 4000);
+            };
+            btn.onclick = () => {
+                const amountEl = opts.amountInput ? document.getElementById(opts.amountInput) : null;
+                const amount = amountEl ? amountEl.value : (opts.amount || info.balance_due);
+                btn.disabled = true;
+                clearTimeout(timer);
+                stopped = false;
+                show("{{ t_mm_sending|escapejs }}", 'text-muted');
+                fetch(opts.startUrl, {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+                    body: JSON.stringify({ phone: phone.value, amount: amount, network: network ? network.value : '' }),
+                })
+                .then(r => r.json())
+                .then(res => {
+                    if (res.error) { show(res.error, 'text-danger'); btn.disabled = false; return; }
+                    follow(res);
+                })
+                .catch(() => {
+                    show("{{ t_mm_conn_error|escapejs }}", 'text-danger'); btn.disabled = false;
+                    // The request may have gone out anyway: reload the box, which follows an open one
+                    timer = setTimeout(() => { if (!stopped) mountMobileMoney(container, opts); }, 3000);
+                });
+            };
+            // A request is still open (sent earlier, or its reply was lost): follow it instead of a new one
+            if (info.open_charge) {
+                btn.disabled = true;
+                follow(info.open_charge);
+            }
+        })
+        .catch(() => { /* mobile money is optional */ });
+}
+</script>

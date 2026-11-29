@@ -3,7 +3,7 @@
     <div class="row">
         <div class="col-md-6">
             <h4>{{ product.name }}</h4>
-            <p><strong>Restaurant:</strong> {{ product.main_category.owner.restaurant_name }}</p>
+            <p><strong>Restaurant:</strong> {{ product.main_category.display_restaurant_name }}</p>
             <p><strong>Main Category:</strong> {{ product.main_category.name }}</p>
             {% if product.sub_category %}
             <p><strong>Sub Category:</strong> {{ product.sub_category.name }}</p>
@@ -57,7 +57,7 @@
                             {% for item in recent_orders %}
                             <tr>
                                 <td>{{ item.order.order_number }}</td>
-                                <td>Table {{ item.order.table_info.tbl_no }}</td>
+                                <td>{% if item.order.table_info %}Table {{ item.order.table_info.tbl_no }}{% else %}{{ item.order.get_order_type_display }}{% endif %}</td>
                                 <td>{{ item.quantity }}</td>
                                 <td>{% currency_symbol %}{{ item.unit_price }}</td>
                                 <td>{% currency_symbol %}{{ item.get_subtotal|floatformat:2 }}</td>
@@ -85,7 +85,7 @@
     text-align: center;
     padding: 15px;
     background-color: #f8f9fa;
-    border-radius: 8px;
+    border-radius: 4px;
 }
 
 .stat-item h5 {

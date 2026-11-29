@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% load restaurant_tags %}
+
+{% block title %}{% translate "Manage Staff" %}{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2>{% translate "Staff Members" %}</h2>
+        <a href="{% url 'restaurant:owner_dashboard' %}" class="btn btn-secondary">
+            <i class="fas fa-arrow-left me-1"></i> {% translate "Back to Dashboard" %}
+        </a>
+    </div>
+
+
+    <div class="card shadow-sm">
+        <div class="card-body p-0">
+            {% if staff_members %}
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>{% translate "Name" %}</th>
+                            <th>{% translate "Username" %}</th>
+                            <th>{% translate "Email" %}</th>
+                            <th>{% translate "Role" %}</th>
+                            <th>{% translate "Status" %}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for member in staff_members %}
+                        <tr>
+                            <td>{{ member.get_full_name|default:member.username }}</td>
+                            <td>{{ member.username }}</td>
+                            <td>{{ member.email }}</td>
+                            <td>
+                                {% if member.role %}
+                                    <span class="badge bg-secondary">{{ member.role.get_name_display }}</span>
+                                {% else %}
+                                    <span class="text-muted">—</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if member.is_active %}
+                                    <span class="badge bg-success">{% translate "Active" %}</span>
+                                {% else %}
+                                    <span class="badge bg-danger">{% translate "Inactive" %}</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="text-center py-5 text-muted">
+                <i class="fas fa-users fa-3x mb-3 opacity-50"></i>
+                <p class="mb-0">{% translate "No staff members found." %}</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

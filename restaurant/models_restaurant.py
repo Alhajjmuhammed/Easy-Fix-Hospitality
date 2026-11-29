@@ -5,8 +5,33 @@ Supports main owners with multiple branches based on subscription plans.
 
 from django.db import models
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator, MaxValueValidator
 from decimal import Decimal
 import uuid
+import os
+
+
+def validate_restaurant_image(file):
+    """Validate uploaded restaurant logo: allowed types, max 5MB size, and real content check."""
+    allowed_extensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp']
+    ext = os.path.splitext(file.name)[1].lower()
+    if ext not in allowed_extensions:
+        raise ValidationError(
+            f'Unsupported file type "{ext}". Allowed: {", ".join(allowed_extensions)}'
+        )
+    max_size = 5 * 1024 * 1024  # 5 MB
+    if file.size > max_size:
+        raise ValidationError('Image file size must be under 5 MB.')
+    # Verify actual file content matches a real image (prevents disguised uploads)
+    try:
+        from PIL import Image
+        file.seek(0)
+        img = Image.open(file)
+        img.verify()  # Raises if not a valid image
+        file.seek(0)  # Reset for subsequent save
+    except Exception:
+        raise ValidationError('Uploaded file is not a valid image.')
 
 User = get_user_model()
 
@@ -44,6 +69,7 @@ class Restaurant(models.Model):
         upload_to='restaurant_logos/',
         null=True,
         blank=True,
+        validators=[validate_restaurant_image],
         help_text="Restaurant logo (displayed on menu QR view)"
     )
     
@@ -215,7 +241,16 @@ class Restaurant(models.Model):
         null=True,
         help_text="Receipt printer name (blank for auto-detect)"
     )
-    
+
+    route_receipt_by_station = models.BooleanField(
+        default=False,
+        help_text=(
+            "When ON, bills and receipts for single-station orders print at "
+            "that station's printer (e.g. bar-only order → bar printer). "
+            "Leave OFF for restaurants with one cashier who handles all payments."
+        )
+    )
+
     # WiFi Settings for customers
     wifi_ssid = models.CharField(
         max_length=100,
@@ -231,6 +266,82 @@ class Restaurant(models.Model):
         help_text="WiFi password for customers"
     )
     
+    # Remote Ordering
+    allow_remote_orders = models.BooleanField(
+        default=False,
+        help_text="Allow customers to place delivery/pickup orders from outside the restaurant (without scanning a QR code)"
+    )
+
+    # Delivery charges (each restaurant decides; defaults charge nothing)
+    delivery_fee = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Fixed fee added to every delivery order (0 = no fee)"
+    )
+    delivery_fee_taxable = models.BooleanField(
+        default=False,
+        help_text="Charge the restaurant's tax rate on the delivery fee too"
+    )
+    free_delivery_minimum = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Delivery is free when the food subtotal reaches this amount (empty = always charge)"
+    )
+
+    # Table reservations (each restaurant decides; off by default)
+    reservations_enabled = models.BooleanField(
+        default=False, help_text="Customers can book a table online")
+    reservations_auto_confirm = models.BooleanField(
+        default=False, help_text="Confirm online bookings automatically (otherwise staff accept or decline each one)")
+    reservation_duration_minutes = models.PositiveSmallIntegerField(
+        default=120, validators=[MinValueValidator(15), MaxValueValidator(720)],
+        help_text="How long a booking holds its table (used to warn about double-booking)")
+
+    def open_owner(self):
+        """
+        The owner account if customers may use this restaurant right now, else None
+        (restaurant inactive, owner deactivated, or subscription blocked/expired).
+        """
+        owner = self.branch_owner or self.main_owner
+        # Blocking/expiring a subscription deactivates the owner account.
+        if not self.is_active or not owner or not owner.is_active:
+            return None
+        from accounts.models import RestaurantSubscription
+        sub = RestaurantSubscription.objects.filter(restaurant_owner=self.main_owner or owner).first()
+        if sub and not sub.is_active:
+            return None
+        # A branch blocked on its own by the system admin (main restaurant still fine)
+        if (not self.is_main_restaurant and self.branch_owner_id
+                and self.branch_owner_id != self.main_owner_id):
+            own = RestaurantSubscription.objects.filter(restaurant_owner_id=self.branch_owner_id).first()
+            if own and (own.is_blocked_by_admin or own.subscription_status == 'blocked'):
+                return None
+        return owner
+
+    @classmethod
+    def for_owner(cls, owner):
+        """
+        The restaurant an owner account operates: a branch owner's branch, otherwise the
+        main restaurant. (Meta.ordering sorts branches first, so a bare .first() over
+        main_owner/branch_owner would wrongly pick a branch for a main owner.)
+        """
+        if owner is None:
+            return None
+        return (
+            # A branch the main owner runs himself has branch_owner == main_owner: it is not
+            # "his" restaurant — his main restaurant is (checked next)
+            cls.objects.filter(branch_owner=owner, is_main_restaurant=False).exclude(main_owner=owner).first()
+            or cls.objects.filter(main_owner=owner, is_main_restaurant=True).first()
+            or cls.objects.filter(models.Q(main_owner=owner) | models.Q(branch_owner=owner)).first()
+        )
+
+    def delivery_fee_for(self, food_subtotal):
+        """(fee, fee_is_taxed) for a delivery order with this food subtotal (before tax)."""
+        fee = self.delivery_fee or Decimal('0.00')
+        if self.free_delivery_minimum is not None and Decimal(str(food_subtotal)) >= self.free_delivery_minimum:
+            fee = Decimal('0.00')
+        return fee, bool(self.delivery_fee_taxable and fee > 0)
+
     # Status and Settings
     is_active = models.BooleanField(
         default=True,

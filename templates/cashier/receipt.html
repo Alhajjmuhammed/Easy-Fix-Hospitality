@@ -1,11 +1,12 @@
 {% load static %}
+{% load i18n %}
 {% load restaurant_tags %}
 <!DOCTYPE html>
-<html lang="en">
+{% get_current_language as LANGUAGE_CODE %}<html lang="{{ LANGUAGE_CODE }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Receipt - {{ order.order_number }}</title>
+    <title>{% translate "Receipt" %} - {{ order.order_number }}</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
         /* Print optimizations */
@@ -264,17 +265,23 @@
             color: #000 !important;
             font-weight: bold !important;
         }
+    
+        /* Black only on the receipt itself (the buttons below it are never printed) */
+        .receipt-container, .receipt-container * { color: #000 !important; }
     </style>
 </head>
 <body>
     <div class="container">
         <div class="receipt-container">
+            {% if is_reprint %}<div style="border:2px dashed #000;text-align:center;font-weight:bold;padding:4px;margin:0 0 6px;">*** {% translate "REPRINT - COPY" %} ***<br>{% blocktranslate with n=payment.id|stringformat:"06d" %}Duplicate of receipt #{{ n }}{% endblocktranslate %}</div>{% endif %}
+            {% if sent_to_printer %}<div class="no-print" style="background:#fff;color:#000;text-align:center;font-weight:normal;padding:6px;margin:0 0 6px;border:1px solid #000;">{% translate "Copy sent to the receipt printer. Nothing else to do." %}</div>{% endif %}
+            {% if send_attempted and not sent_to_printer %}<div class="no-print" style="background:#fff;color:#000;text-align:center;font-weight:normal;padding:6px;margin:0 0 6px;border:1px solid #000;">{% if print_client_missing %}{% translate "The Print Client is not running, so this computer's print window opened. Start the Print Client to print straight to the printer." %}{% else %}{% translate "Could not send to the printer. Press Print to print from this computer." %}{% endif %}</div>{% endif %}
             <!-- Restaurant Header -->
             <div class="receipt-header">
-                <div class="receipt-title">{{ user.get_restaurant_name|default:"Restaurant Name" }}</div>
-                <div>{{ user.restaurant_description|default:"Quality Food & Service" }}</div>
+                <div class="receipt-title">{{ user.get_restaurant_name|default:_("Restaurant Name") }}</div>
+                <div>{{ user.restaurant_description|default:_("Quality Food & Service") }}</div>
                 {% if user.phone_number %}
-                <div>Tel: {{ user.phone_number }}</div>
+                <div>{% translate "Tel:" %} {{ user.phone_number }}</div>
                 {% endif %}
                 {% if user.address %}
                 <div>{{ user.address }}</div>
@@ -283,36 +290,34 @@
             
             <!-- Receipt Info -->
             <div class="receipt-info">
-                <div class="receipt-number">RECEIPT #{{ payment.id|stringformat:"06d" }}</div>
-                <div>Order: {{ order.order_number }}</div>
-                <div>Date: {{ payment.created_at|date:"M d, Y" }}</div>
-                <div>Time: {{ payment.created_at|date:"H:i" }}</div>
-                <div>Table: {{ order.table_info.tbl_no|default:"Takeaway" }}</div>
+                <div class="receipt-number">{% translate "RECEIPT" %} #{{ payment.id|stringformat:"06d" }}</div>
+                <div>{% translate "Order:" %} {{ order.order_number }}</div>
+                <div>{% translate "Date:" %} {{ payment.created_at|date:"M d, Y" }}</div>
+                <div>{% translate "Time:" %} {{ payment.created_at|date:"H:i" }}</div>
+                <div>{% if order.table_info %}{% translate "Table:" %} {{ order.table_info.tbl_no }}{% else %}{% translate order.get_order_type_display %}{% endif %}</div>
                 <div>
                     {% if payment.processed_by.is_cashier %}
-                        Cashier: {{ payment.processed_by.first_name }} {{ payment.processed_by.last_name }}
+                        {% translate "Cashier:" %} {{ payment.processed_by.first_name }} {{ payment.processed_by.last_name }}
                     {% elif payment.processed_by.is_customer_care %}
-                        Customer Care: {{ payment.processed_by.first_name }} {{ payment.processed_by.last_name }}
+                        {% translate "Customer Care:" %} {{ payment.processed_by.first_name }} {{ payment.processed_by.last_name }}
                     {% elif payment.processed_by.is_owner %}
-                        Owner: {{ payment.processed_by.first_name }} {{ payment.processed_by.last_name }}
+                        {% translate "Owner:" %} {{ payment.processed_by.first_name }} {{ payment.processed_by.last_name }}
                     {% else %}
-                        Processed by: {{ payment.processed_by.first_name }} {{ payment.processed_by.last_name }}
+                        {% translate "Processed by:" %} {{ payment.processed_by.first_name }} {{ payment.processed_by.last_name }}
                     {% endif %}
                 </div>
             </div>
             
             <!-- Order Items -->
             <div class="receipt-items">
-                <div style="font-weight: bold; margin-bottom: 5px;">ITEMS:</div>
+                <div style="font-weight: bold; margin-bottom: 5px;">{% translate "ITEMS:" %}</div>
                 {% for item in order.order_items.all %}
                     <div class="item-row">
                         <div class="item-name">
                             {{ item.quantity }}x {{ item.product.name }}
-                            {% if item.product.has_active_promotion %}
-                            <br><small>  (Happy Hour {{ item.product.get_active_promotion.discount_percentage|floatformat:0 }}% off)</small>
-                            {% endif %}
                         </div>
-                        <div class="item-price">{% currency_symbol %}{{ item.get_total_price|floatformat:2 }}</div>
+                        {# The price charged when ordered (any happy-hour discount is already in it) #}
+                        <div class="item-price">{% currency_symbol %}{{ item.get_subtotal|floatformat:2 }}</div>
                     </div>
                 {% endfor %}
             </div>
@@ -320,102 +325,94 @@
             <!-- Totals -->
             <div class="receipt-totals">
                 <div class="total-row">
-                    <div>Subtotal:</div>
+                    <div>{% translate "Subtotal:" %}</div>
                     <div>{% currency_symbol %}{{ order.get_subtotal|floatformat:2 }}</div>
                 </div>
-                {% if order.get_total_discount > 0 %}
-                <div class="total-row text-danger">
-                    <div><strong>Discount:</strong></div>
-                    <div><strong>-{% currency_symbol %}{{ order.get_total_discount|floatformat:2 }}</strong></div>
-                </div>
-                {% endif %}
                 <div class="total-row">
-                    <div>Tax ({{ order.tax_rate|floatformat:1 }}%):</div>
+                    <div>{% blocktranslate with rate=order.charged_tax_percentage|floatformat:1 %}Tax ({{ rate }}%):{% endblocktranslate %}</div>
                     <div>{% currency_symbol %}{{ order.get_tax_amount|floatformat:2 }}</div>
                 </div>
-                <div class="total-row grand-total">
-                    <div>TOTAL:</div>
-                    <div>{% currency_symbol %}{{ order.get_total|floatformat:2 }}</div>
-                </div>
-            </div>
-            
-            <!-- Payment Information -->
-            <div class="receipt-payment">
-                <div style="font-weight: bold; margin-bottom: 5px;">PAYMENT:</div>
+                {% if order.delivery_fee > 0 %}
                 <div class="total-row">
-                    <div>Method:</div>
-                    <div>{{ payment.get_payment_method_display }}</div>
-                </div>
-                <div class="total-row">
-                    <div>Amount Paid:</div>
-                    <div>{% currency_symbol %}{{ payment.amount|floatformat:2 }}</div>
-                </div>
-                {% if payment.reference_number %}
-                <div class="total-row">
-                    <div>Reference:</div>
-                    <div>{{ payment.reference_number }}</div>
+                    <div>{% translate "Delivery fee:" %}</div>
+                    <div>{% currency_symbol %}{{ order.delivery_fee|floatformat:2 }}</div>
                 </div>
                 {% endif %}
-                
-                <!-- Calculate change for cash payments -->
+                <div class="total-row grand-total">
+                    <div>{% translate "TOTAL:" %}</div>
+                    <div>{% currency_symbol %}{{ order.get_total|floatformat:2 }}</div>
+                </div>
+                {# What this receipt's payment covered, and what is still owed #}
+                <div class="total-row">
+                    <div>{% blocktranslate with method=payment.get_payment_method_display %}Paid ({{ method }}):{% endblocktranslate %}</div>
+                    <div>{% currency_symbol %}{{ payment.amount|floatformat:2 }}</div>
+                </div>
                 {% if change_amount > 0 %}
-                <div class="total-row" style="font-weight: bold;">
-                    <div>Change:</div>
+                <div class="total-row">
+                    <div>{% translate "Change:" %}</div>
                     <div>{% currency_symbol %}{{ change_amount|floatformat:2 }}</div>
                 </div>
                 {% endif %}
-                
-                <!-- Show remaining balance if partial payment -->
                 {% if remaining_balance > 0 %}
-                <div class="total-row text-danger">
-                    <div><strong>Remaining:</strong></div>
-                    <div><strong>{% currency_symbol %}{{ remaining_balance|floatformat:2 }}</strong></div>
+                <div class="total-row" style="font-weight: bold;">
+                    <div>{% translate "Balance due:" %}</div>
+                    <div>{% currency_symbol %}{{ remaining_balance|floatformat:2 }}</div>
                 </div>
                 {% endif %}
             </div>
             
+
+            
             <!-- Footer -->
             <div style="text-align: center; margin-top: 8px; font-size: 12px;">
-                <div style="font-weight: bold;">Thank you for dining with us!</div>
-                <div>Please come again</div>
+                <div style="font-weight: bold;">{% translate "Thank you for dining with us!" %}</div>
+                <div>{% translate "Please come again" %}</div>
             </div>
         </div>
         
         <!-- Print Buttons -->
         <div class="print-buttons no-print">
             <button type="button" class="btn btn-primary me-2" onclick="window.print()">
-                <i class="fas fa-print"></i> Print Receipt
+                <i class="fas fa-print"></i> {% translate "Print Receipt" %}
             </button>
+            {% whatsapp_receipt_url order as wa_url %}
+            {% if wa_url %}
+            <a href="{{ wa_url }}" target="_blank" rel="noopener" class="btn btn-success me-2">
+                <i class="fab fa-whatsapp"></i> {% translate "Share on WhatsApp" %}
+            </a>
+            {% endif %}
             {% if user.is_cashier %}
                 <a href="{% url 'cashier:dashboard' %}" class="btn btn-secondary">
-                    <i class="fas fa-arrow-left"></i> Back to Cashier
+                    <i class="fas fa-arrow-left"></i> {% translate "Back to Cashier" %}
                 </a>
             {% elif user.is_customer_care %}
                 <a href="{% url 'orders:customer_care_payments' %}" class="btn btn-secondary">
-                    <i class="fas fa-arrow-left"></i> Back to Payments
+                    <i class="fas fa-arrow-left"></i> {% translate "Back to Payments" %}
                 </a>
             {% elif user.is_owner %}
                 <a href="{% url 'orders:customer_care_payments' %}" class="btn btn-secondary">
-                    <i class="fas fa-arrow-left"></i> Back to Payments
+                    <i class="fas fa-arrow-left"></i> {% translate "Back to Payments" %}
                 </a>
             {% else %}
                 <a href="/" class="btn btn-secondary">
-                    <i class="fas fa-arrow-left"></i> Back
+                    <i class="fas fa-arrow-left"></i> {% translate "Back" %}
                 </a>
             {% endif %}
             {% if is_customer_care_interface %}
-                <a href="{% url 'orders:customer_care_reprint_receipt' payment.id %}" class="btn btn-info ms-2">
-                    <i class="fas fa-copy"></i> Reprint
+                <a data-print-post href="{% url 'orders:customer_care_reprint_receipt' payment.id %}" class="btn btn-info ms-2">
+                    <i class="fas fa-copy"></i> {% translate "Reprint" %}
                 </a>
             {% else %}
-                <a href="{% url 'cashier:reprint_receipt' payment.id %}" class="btn btn-info ms-2">
-                    <i class="fas fa-copy"></i> Reprint
+                <a data-print-post href="{% url 'cashier:reprint_receipt' payment.id %}" class="btn btn-info ms-2">
+                    <i class="fas fa-copy"></i> {% translate "Reprint" %}
                 </a>
             {% endif %}
         </div>
     </div>
     
-    <!-- Include Font Awesome for icons -->
-    <script src="https://kit.fontawesome.com/your-font-awesome-kit.js"></script>
+    <!-- Font Awesome icons (same source as the customer care receipt) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+{% if send_attempted and not sent_to_printer %}<script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 500); });</script>{% endif %}
+{% include "_print_post.html" %}
 </body>
 </html>

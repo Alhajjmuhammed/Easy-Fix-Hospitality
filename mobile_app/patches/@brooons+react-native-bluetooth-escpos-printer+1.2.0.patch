@@ -1,0 +1,52 @@
+diff --git a/node_modules/@brooons/react-native-bluetooth-escpos-printer/android/build.gradle b/node_modules/@brooons/react-native-bluetooth-escpos-printer/android/build.gradle
+index def666c..b7d4a75 100644
+--- a/node_modules/@brooons/react-native-bluetooth-escpos-printer/android/build.gradle
++++ b/node_modules/@brooons/react-native-bluetooth-escpos-printer/android/build.gradle
+@@ -20,12 +20,11 @@ buildscript {
+ apply plugin: 'com.android.library'
+ 
+ android {
+-    compileSdkVersion 28
+-    buildToolsVersion "28.0.3"
++    compileSdkVersion 35
+ 
+     defaultConfig {
+-        minSdkVersion 16
+-        targetSdkVersion 24
++        minSdkVersion 24
++        targetSdkVersion 35
+         versionCode 1
+         versionName "1.0"
+     }
+@@ -55,6 +54,5 @@ repositories {
+ dependencies {
+     implementation fileTree(dir: 'libs', include: ['*.jar'])
+     implementation 'com.facebook.react:react-native:+'  // From node_modules
+-    implementation group: 'com.android.support', name: 'support-v4', version: '27.0.0'
+     implementation "com.google.zxing:core:3.3.0"
+ }
+diff --git a/node_modules/@brooons/react-native-bluetooth-escpos-printer/index.js b/node_modules/@brooons/react-native-bluetooth-escpos-printer/index.js
+index 0980f53..b22a4a7 100644
+--- a/node_modules/@brooons/react-native-bluetooth-escpos-printer/index.js
++++ b/node_modules/@brooons/react-native-bluetooth-escpos-printer/index.js
+@@ -1,8 +1,11 @@
+-
++﻿
+ import { NativeModules } from 'react-native';
+ 
+ const { BluetoothManager, BluetoothEscposPrinter, BluetoothTscPrinter } = NativeModules;
+ 
++// Null guard: in Expo Go native modules are null — skip property assignment to avoid TypeError
++if (BluetoothTscPrinter && BluetoothEscposPrinter) {
++
+ BluetoothTscPrinter.DIRECTION = {
+     FORWARD: 0,
+     BACKWARD: 1
+@@ -151,4 +154,7 @@ BluetoothEscposPrinter.ALIGN = {
+     RIGHT: 2,
+ };
+ 
++} // end null guard for Expo Go
++
+ module.exports = { BluetoothManager, BluetoothEscposPrinter, BluetoothTscPrinter };
++

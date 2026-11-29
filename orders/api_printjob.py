@@ -3,6 +3,7 @@ REST API for Print Clients
 Allows restaurant's local print client to fetch and process print jobs
 """
 from rest_framework import serializers, viewsets, status
+from mobile_api.permissions import IsSubscriptionActive
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, BasePermission
@@ -14,6 +15,8 @@ import logging
 from .models_printjob import PrintJob
 
 logger = logging.getLogger(__name__)
+
+PENDING_POLL_LIMIT = 50   # print jobs handed to a print client per poll
 
 
 class PrintClientRateThrottle(UserRateThrottle):
@@ -35,7 +38,7 @@ class IsRestaurantOwnerOrStaff(BasePermission):
         if not hasattr(request.user, 'role') or not request.user.role:
             return False
         
-        allowed_roles = ['owner', 'main_owner', 'branch_owner', 'cashier', 'kitchen', 'bar', 'customer_care']
+        allowed_roles = ['owner', 'main_owner', 'branch_owner', 'manager', 'cashier', 'kitchen', 'bar', 'customer_care']
         return request.user.role.name in allowed_roles
     
     def has_object_permission(self, request, view, obj):
@@ -72,13 +75,14 @@ class PrintJobSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at']
 
 
-class PrintJobViewSet(viewsets.ModelViewSet):
+class PrintJobViewSet(viewsets.ReadOnlyModelViewSet):
     """
     API ViewSet for Print Jobs
-    Used by print clients to fetch and update print jobs
+    Used by print clients to fetch and update print jobs. Read-only apart from the status actions
+    below: nobody can rewrite a queued receipt's content or delete jobs through the API.
     """
     serializer_class = PrintJobSerializer
-    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaff]
+    permission_classes = [IsAuthenticated, IsSubscriptionActive, IsRestaurantOwnerOrStaff]
     throttle_classes = [PrintClientRateThrottle]
     
     def get_queryset(self):
@@ -95,7 +99,7 @@ class PrintJobViewSet(viewsets.ModelViewSet):
                 logger.warning(f"No restaurant filter for user: {user.username}")
                 return PrintJob.objects.none()
             
-            return PrintJob.objects.filter(restaurant=restaurant)
+            return PrintJob.objects.filter(restaurant=restaurant).select_related('restaurant', 'order')
         except PermissionDenied:
             logger.warning(f"Permission denied for user: {user.username}")
             return PrintJob.objects.none()
@@ -106,14 +110,49 @@ class PrintJobViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'])
     def pending(self, request):
         """
-        Get all pending print jobs for this restaurant
+        Get all pending print jobs for this restaurant.
+        Also auto-resets stale 'printing' jobs (stuck > 10 min) back to 'pending'
+        so the client can retry them.
         Endpoint: /api/print-jobs/pending/
         """
-        pending_jobs = self.get_queryset().filter(status='pending').order_by('created_at')
-        serializer = self.get_serializer(pending_jobs, many=True)
-        
+        from django.utils import timezone
+        from datetime import timedelta
+
+        # Remember that this restaurant's Print Client is running (the web uses it to decide
+        # between printing straight to the printer and the browser print window)
+        try:
+            from accounts.models import get_owner_filter
+            from .printing import mark_print_client_seen
+            _owner = get_owner_filter(request.user)
+            if _owner is not None:
+                mark_print_client_seen(_owner.pk)
+        except Exception:
+            logger.warning('Print Client poll not recorded', exc_info=True)
+
+        # Reset stale 'printing' jobs that got stuck (client crashed mid-job). Measured from when
+        # printing started, so a job queued long ago and just picked up is not handed out twice.
+        from django.db.models import Q
+        stale_threshold = timezone.now() - timedelta(minutes=10)
+        stale_jobs = self.get_queryset().filter(status='printing').filter(
+            Q(printed_at__lt=stale_threshold) | Q(printed_at__isnull=True, created_at__lt=stale_threshold)
+        )
+        if stale_jobs.exists():
+            count = stale_jobs.count()
+            stale_jobs.update(status='pending', printed_by_client='')
+            logger.info(f"Auto-reset {count} stale 'printing' job(s) to 'pending'")
+
+        # Oldest first, at most PENDING_POLL_LIMIT per poll: a client that was offline for a
+        # day must not pull (and the server serialise) the whole backlog in one response.
+        # Nothing is dropped: the rest comes on the next polls, still oldest first.
+        pending_jobs = self.get_queryset().filter(status='pending').order_by('created_at', 'id')
+        total_pending = pending_jobs.count()
+        batch = list(pending_jobs[:PENDING_POLL_LIMIT])
+        serializer = self.get_serializer(batch, many=True)
+
         return Response({
-            'count': pending_jobs.count(),
+            'count': total_pending,              # all pending jobs (unchanged meaning)
+            'returned': len(batch),
+            'has_more': total_pending > len(batch),
             'jobs': serializer.data
         })
     
@@ -124,15 +163,16 @@ class PrintJobViewSet(viewsets.ModelViewSet):
         Endpoint: /api/print-jobs/{id}/start_printing/
         """
         job = self.get_object()
-        
-        if job.status != 'pending':
+        client_id = str(request.data.get('client_id', 'unknown'))[:255]
+        from django.utils import timezone
+        # Claim it atomically: two print clients polling at once must not both print it
+        if not PrintJob.objects.filter(pk=job.pk, status='pending').update(
+                status='printing', printed_by_client=client_id, printed_at=timezone.now()):
             return Response(
                 {'error': 'Job is not pending'},
                 status=status.HTTP_400_BAD_REQUEST
             )
-        
-        client_id = request.data.get('client_id', 'unknown')
-        job.mark_printing(client_id)
+        job.refresh_from_db()
         
         return Response({
             'message': 'Job marked as printing',
@@ -162,7 +202,8 @@ class PrintJobViewSet(viewsets.ModelViewSet):
         Endpoint: /api/print-jobs/{id}/mark_failed/
         """
         job = self.get_object()
-        error_msg = request.data.get('error', 'Unknown error')
+        # The print client sends 'error_message'; older clients may send 'error'
+        error_msg = request.data.get('error_message') or request.data.get('error') or 'Unknown error'
         job.mark_failed(error_msg)
         
         return Response({

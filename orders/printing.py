@@ -36,6 +36,42 @@ from django.utils import timezone
 from django.db.models import Sum
 from decimal import Decimal
 import textwrap
+import re
+
+def _charged_amounts(order, subtotal):
+    """
+    (tax_amount, tax_percentage, total) as actually charged on the order.
+    Uses the stored order total so remote orders (no table) and later tax-rate changes
+    print exactly what the customer owes. Falls back to the table rate for legacy
+    orders whose stored total was never set.
+    """
+    from decimal import Decimal as _D
+    total = order.total_amount or _D('0')
+    if total > 0 and total >= subtotal:
+        tax_amount = order.get_tax_amount()
+        fee = order.delivery_fee or _D('0')
+        taxable = subtotal + (fee if order.delivery_fee_taxed else _D('0'))
+        pct = float(tax_amount / taxable * 100) if taxable else 0.0
+        return tax_amount, pct, total
+    rate = order.table_info.get_tax_rate() if order.table_info else _D('0')
+    tax_amount = subtotal * rate
+    return tax_amount, float(rate * 100), subtotal + tax_amount
+
+
+def _delivery_fee_lines(order, currency_symbol, width):
+    fee = getattr(order, 'delivery_fee', None)
+    if not fee:
+        return []
+    label, value = "Delivery fee:", f"{currency_symbol}{float(fee):.2f}"
+    return [label + (" " * max(1, width - len(label) - len(value))) + value]
+
+
+def _strip_sync_tags(text):
+    """Strip offline dedup tags from special_instructions before printing on tickets."""
+    if not text:
+        return text
+    return re.sub(r'\[offline(?:-append)?:[^\]]*\]', '', text).strip()
+
 
 
 def get_restaurant_display_name(order):
@@ -51,7 +87,9 @@ def get_restaurant_display_name(order):
         str: Restaurant name to display on prints
     """
     table = order.table_info
-    
+    if not table:
+        return getattr(order.ordered_by, 'restaurant_name', None) or 'Restaurant'
+
     # Prefer Restaurant model (for branches)
     if hasattr(table, 'restaurant') and table.restaurant:
         restaurant = table.restaurant
@@ -103,6 +141,40 @@ def get_restaurant_print_settings(order):
     # First, try to get settings from Restaurant model (preferred for branches)
     if hasattr(table, 'restaurant') and table.restaurant:
         restaurant = table.restaurant
+
+        kitchen_printer = normalize_printer_name(restaurant.kitchen_printer_name)
+        bar_printer = normalize_printer_name(restaurant.bar_printer_name)
+        buffet_printer = normalize_printer_name(getattr(restaurant, 'buffet_printer_name', None))
+        service_printer = normalize_printer_name(getattr(restaurant, 'service_printer_name', None))
+        receipt_printer = normalize_printer_name(restaurant.receipt_printer_name)
+
+        # If branch has NO printers configured, inherit from parent restaurant so
+        # print jobs are created under the parent owner's queue (which the print
+        # client is connected to) with the parent's printer names.
+        has_any_printer = any([kitchen_printer, bar_printer, buffet_printer, service_printer, receipt_printer])
+        if not has_any_printer and not restaurant.is_main_restaurant and restaurant.parent_restaurant:
+            parent = restaurant.parent_restaurant
+            logger.info(
+                f" Branch '{restaurant.name}' has no printers — inheriting from "
+                f"parent '{parent.name}' for print queue"
+            )
+            return {
+                'source': 'parent_restaurant',
+                'name': restaurant.name,
+                'auto_print_kot': restaurant.auto_print_kot,
+                'auto_print_bot': restaurant.auto_print_bot,
+                'auto_print_buffet': getattr(restaurant, 'auto_print_buffet', False),
+                'auto_print_service': getattr(restaurant, 'auto_print_service', False),
+                'kitchen_printer_name': normalize_printer_name(parent.kitchen_printer_name),
+                'bar_printer_name': normalize_printer_name(parent.bar_printer_name),
+                'buffet_printer_name': normalize_printer_name(getattr(parent, 'buffet_printer_name', None)),
+                'service_printer_name': normalize_printer_name(getattr(parent, 'service_printer_name', None)),
+                'receipt_printer_name': normalize_printer_name(parent.receipt_printer_name),
+                'route_receipt_by_station': getattr(restaurant, 'route_receipt_by_station', False),
+                'restaurant_obj': parent,
+                'owner': parent.main_owner or parent.branch_owner,
+            }
+
         return {
             'source': 'restaurant',
             'name': restaurant.name,
@@ -110,17 +182,22 @@ def get_restaurant_print_settings(order):
             'auto_print_bot': restaurant.auto_print_bot,
             'auto_print_buffet': getattr(restaurant, 'auto_print_buffet', False),
             'auto_print_service': getattr(restaurant, 'auto_print_service', False),
-            'kitchen_printer_name': normalize_printer_name(restaurant.kitchen_printer_name),
-            'bar_printer_name': normalize_printer_name(restaurant.bar_printer_name),
-            'buffet_printer_name': normalize_printer_name(getattr(restaurant, 'buffet_printer_name', None)),
-            'service_printer_name': normalize_printer_name(getattr(restaurant, 'service_printer_name', None)),
-            'receipt_printer_name': normalize_printer_name(restaurant.receipt_printer_name),
+            'kitchen_printer_name': kitchen_printer,
+            'bar_printer_name': bar_printer,
+            'buffet_printer_name': buffet_printer,
+            'service_printer_name': service_printer,
+            'receipt_printer_name': receipt_printer,
+            'route_receipt_by_station': getattr(restaurant, 'route_receipt_by_station', False),
             'restaurant_obj': restaurant,
             'owner': restaurant.branch_owner or restaurant.main_owner,
         }
-    
+
     # Fallback to User (owner) settings
-    owner = table.owner
+    # For delivery/pickup orders table is None — resolve owner via the ordering user
+    owner = (table.owner if table is not None else None) \
+            or getattr(order, 'restaurant_owner', None) \
+            or getattr(getattr(order, 'ordered_by', None), 'owner', None) \
+            or getattr(order, 'ordered_by', None)
     if owner:
         return {
             'source': 'owner',
@@ -134,10 +211,11 @@ def get_restaurant_print_settings(order):
             'buffet_printer_name': normalize_printer_name(getattr(owner, 'buffet_printer_name', None)),
             'service_printer_name': normalize_printer_name(getattr(owner, 'service_printer_name', None)),
             'receipt_printer_name': normalize_printer_name(owner.receipt_printer_name),
+            'route_receipt_by_station': getattr(owner, 'route_receipt_by_station', False),
             'restaurant_obj': None,
             'owner': owner,
         }
-    
+
     # No settings found
     return {
         'source': None,
@@ -151,9 +229,44 @@ def get_restaurant_print_settings(order):
         'buffet_printer_name': None,
         'service_printer_name': None,
         'receipt_printer_name': None,
+        'route_receipt_by_station': False,
         'restaurant_obj': None,
         'owner': None,
     }
+
+
+def _resolve_receipt_printer(order, print_settings):
+    """
+    Decide which printer receives the bill/receipt for this order.
+
+    - If route_receipt_by_station is OFF (default): always use receipt_printer_name.
+      Correct for restaurants with a single cashier handling all payments.
+    - If route_receipt_by_station is ON and all items belong to one station:
+      use that station's printer (bar-only → bar_printer, etc.).
+      Correct for restaurants with separate counters each having their own cashier.
+    - Falls back to receipt_printer_name for mixed orders or unconfigured station.
+    """
+    if not print_settings.get('route_receipt_by_station', False):
+        return print_settings.get('receipt_printer_name')
+
+    items = list(order.order_items.select_related('product').all())
+    stations = {item.product.station for item in items if item.product and item.product.station}
+    if len(stations) == 1:
+        station = next(iter(stations))
+        station_map = {
+            'kitchen': print_settings.get('kitchen_printer_name'),
+            'bar':     print_settings.get('bar_printer_name'),
+            'buffet':  print_settings.get('buffet_printer_name'),
+            'service': print_settings.get('service_printer_name'),
+        }
+        station_printer = station_map.get(station)
+        if station_printer:
+            logger.info(
+                f" Bill/receipt routed to {station} printer '{station_printer}' "
+                f"(all items are {station}-station)"
+            )
+            return station_printer
+    return print_settings.get('receipt_printer_name')
 
 
 def create_print_job(restaurant, job_type, content, order=None, payment=None, printer_name=None):
@@ -161,17 +274,28 @@ def create_print_job(restaurant, job_type, content, order=None, payment=None, pr
     Create a print job for remote printing
     Used when server is hosted and printer is on restaurant's local computer
     """
+    from django.db import transaction
     from .models_printjob import PrintJob
-    
-    job = PrintJob.objects.create(
-        restaurant=restaurant,
-        job_type=job_type,
-        content=content,
-        order=order,
-        payment=payment,
-        printer_name=printer_name,
-        status='pending'
-    )
+
+    # marketplace_link add-on: tickets of marketplace orders say MARKETPLACE + its number + customer.
+    try:
+        from marketplace_link.printing import add_marketplace_header
+        content = add_marketplace_header(content, order if order is not None else getattr(payment, 'order', None))
+    except Exception as mp_error:  # never stop printing over this
+        logger.warning(f"Marketplace ticket header skipped: {mp_error}")
+
+    # Own savepoint: if this insert fails, only the print job is lost — never the payment or
+    # order being saved around it (callers catch the error and carry on)
+    with transaction.atomic():
+        job = PrintJob.objects.create(
+            restaurant=restaurant,
+            job_type=job_type,
+            content=content,
+            order=order,
+            payment=payment,
+            printer_name=printer_name,
+            status='pending'
+        )
     
     restaurant_name = getattr(restaurant, 'restaurant_name', 'Unknown')
     logger.info(f" Created print job #{job.id} ({job_type}) for {restaurant_name} (printer: {printer_name or 'auto-detect'})")
@@ -547,15 +671,15 @@ class ThermalPrinter:
         try:
             # Get printer settings for this specific restaurant/branch
             print_settings = get_restaurant_print_settings(payment.order)
-            printer_name = print_settings['receipt_printer_name']
-            
+            printer_name = _resolve_receipt_printer(payment.order, print_settings)
+
             # Determine which printer to use
             if printer_name:
                 # ALWAYS try configured printer if it EXISTS (don't check status - it's unreliable!)
                 if self._printer_exists(printer_name):
                     printer = ThermalPrinter(printer_name=printer_name)
                     status, status_text = self._get_printer_status(printer_name)
-                    logger.info(f" Using configured receipt printer: {printer_name} (status: {status_text})")
+                    logger.info(f" Using receipt printer: {printer_name} (status: {status_text})")
                 else:
                     # Configured printer doesn't exist at all, fall back to auto-detect
                     logger.warning(f" Configured printer '{printer_name}' not found, auto-detecting...")
@@ -683,7 +807,7 @@ class ThermalPrinter:
         lines.append("")
         lines.append(f"Restaurant: {restaurant_name}")
         lines.append(f"Order #: {order.order_number}")
-        lines.append(f"Table: {order.table_info.tbl_no}")
+        lines.append(f"Table: {order.table_info.tbl_no if order.table_info else 'N/A'}")
         lines.append(f"Time: {timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M')}")
         
         # Show who placed the order
@@ -715,7 +839,7 @@ class ThermalPrinter:
         lines.append("KITCHEN ITEMS:")
         lines.append("-" * width)
         
-        kitchen_items = [item for item in order.order_items.all() if item.product.station == 'kitchen']
+        kitchen_items = [item for item in order.order_items.select_related('product').all() if item.product and item.product.station == 'kitchen']
         
         for item in kitchen_items:
             # Item name and quantity - left aligned
@@ -724,7 +848,7 @@ class ThermalPrinter:
             
             # Special instructions if any
             if order.special_instructions:
-                wrapped = textwrap.wrap(f"Note: {order.special_instructions}", width=width-6)
+                wrapped = textwrap.wrap(f"Note: {_strip_sync_tags(order.special_instructions)}", width=width-6)
                 for line in wrapped:
                     lines.append(f"     {line}")
         
@@ -756,7 +880,7 @@ class ThermalPrinter:
         lines.append("")
         lines.append(f"Restaurant: {restaurant_name}")
         lines.append(f"Order #: {order.order_number}")
-        lines.append(f"Table: {order.table_info.tbl_no}")
+        lines.append(f"Table: {order.table_info.tbl_no if order.table_info else 'N/A'}")
         lines.append(f"Time: {timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M')}")
         
         # Show who placed the order
@@ -788,7 +912,7 @@ class ThermalPrinter:
         lines.append("BAR ITEMS:")
         lines.append("-" * width)
         
-        bar_items = [item for item in order.order_items.all() if item.product.station == 'bar']
+        bar_items = [item for item in order.order_items.select_related('product').all() if item.product and item.product.station == 'bar']
         
         for item in bar_items:
             # Item name and quantity - left aligned
@@ -797,7 +921,7 @@ class ThermalPrinter:
             
             # Special instructions if any
             if order.special_instructions:
-                wrapped = textwrap.wrap(f"Note: {order.special_instructions}", width=width-6)
+                wrapped = textwrap.wrap(f"Note: {_strip_sync_tags(order.special_instructions)}", width=width-6)
                 for line in wrapped:
                     lines.append(f"     {line}")
         
@@ -829,7 +953,7 @@ class ThermalPrinter:
         lines.append("")
         lines.append(f"Restaurant: {restaurant_name}")
         lines.append(f"Order #: {order.order_number}")
-        lines.append(f"Table: {order.table_info.tbl_no}")
+        lines.append(f"Table: {order.table_info.tbl_no if order.table_info else 'N/A'}")
         lines.append(f"Time: {timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M')}")
         
         # Show who placed the order
@@ -861,7 +985,7 @@ class ThermalPrinter:
         lines.append("BUFFET ITEMS:")
         lines.append("-" * width)
         
-        buffet_items = [item for item in order.order_items.all() if item.product.station == 'buffet']
+        buffet_items = [item for item in order.order_items.select_related('product').all() if item.product and item.product.station == 'buffet']
         
         for item in buffet_items:
             # Item name and quantity - left aligned
@@ -870,7 +994,7 @@ class ThermalPrinter:
             
             # Special instructions if any
             if order.special_instructions:
-                wrapped = textwrap.wrap(f"Note: {order.special_instructions}", width=width-6)
+                wrapped = textwrap.wrap(f"Note: {_strip_sync_tags(order.special_instructions)}", width=width-6)
                 for line in wrapped:
                     lines.append(f"     {line}")
         
@@ -902,7 +1026,7 @@ class ThermalPrinter:
         lines.append("")
         lines.append(f"Restaurant: {restaurant_name}")
         lines.append(f"Order #: {order.order_number}")
-        lines.append(f"Table: {order.table_info.tbl_no}")
+        lines.append(f"Table: {order.table_info.tbl_no if order.table_info else 'N/A'}")
         lines.append(f"Time: {timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M')}")
         
         # Show who placed the order
@@ -934,7 +1058,7 @@ class ThermalPrinter:
         lines.append("SERVICE ITEMS:")
         lines.append("-" * width)
         
-        service_items = [item for item in order.order_items.all() if item.product.station == 'service']
+        service_items = [item for item in order.order_items.select_related('product').all() if item.product and item.product.station == 'service']
         
         for item in service_items:
             # Item name and quantity - left aligned
@@ -943,7 +1067,7 @@ class ThermalPrinter:
             
             # Special instructions if any
             if order.special_instructions:
-                wrapped = textwrap.wrap(f"Note: {order.special_instructions}", width=width-6)
+                wrapped = textwrap.wrap(f"Note: {_strip_sync_tags(order.special_instructions)}", width=width-6)
                 for line in wrapped:
                     lines.append(f"     {line}")
         
@@ -1044,6 +1168,11 @@ def auto_print_order(order):
     try:
         # Get printer settings for this specific restaurant/branch
         print_settings = get_restaurant_print_settings(order)
+
+        # Staff meal: one combined slip (all stations, no prices) on the receipt printer,
+        # whatever the per-station auto-print settings are. Station tickets follow as usual.
+        if getattr(order, 'is_staff_meal', False):
+            result['staff_meal_printed'] = print_staff_meal_slip(order, print_settings)
         
         logger.debug(f" Print settings from {print_settings['source']}: {print_settings['name']}")
         logger.debug(f"auto_print_kot: {print_settings['auto_print_kot']}, auto_print_bot: {print_settings['auto_print_bot']}")
@@ -1061,11 +1190,12 @@ def auto_print_order(order):
             logger.warning(f" Auto-print disabled for {print_settings['name']}")
             return result
         
-        # Check for items by station
-        has_kitchen_items = any(item.product.station == 'kitchen' for item in order.order_items.all())
-        has_bar_items = any(item.product.station == 'bar' for item in order.order_items.all())
-        has_buffet_items = any(item.product.station == 'buffet' for item in order.order_items.all())
-        has_service_items = any(item.product.station == 'service' for item in order.order_items.all())
+        # Check for items by station — load once to avoid 4 separate DB queries
+        all_order_items = list(order.order_items.select_related('product').all())
+        has_kitchen_items = any(item.product and item.product.station == 'kitchen' for item in all_order_items)
+        has_bar_items = any(item.product and item.product.station == 'bar' for item in all_order_items)
+        has_buffet_items = any(item.product and item.product.station == 'buffet' for item in all_order_items)
+        has_service_items = any(item.product and item.product.station == 'service' for item in all_order_items)
         
         # Determine print mode
         use_queue = getattr(settings, 'USE_PRINT_QUEUE', False)
@@ -1168,11 +1298,168 @@ def auto_print_order(order):
     except Exception as e:
         result['errors'].append('Print operation failed')
         logger.error(f" Print error: {str(e)}", exc_info=True)
-    
+
     return result
 
 
-def auto_print_receipt(payment):
+PRINT_CLIENT_SEEN_KEY = 'print_client_seen_%s'
+PRINT_CLIENT_ONLINE_SECONDS = 120   # the Print Client asks for jobs every 5 seconds
+
+
+def mark_print_client_seen(owner_id):
+    """Called on every Print Client poll: remembers that this restaurant's client is running."""
+    from django.core.cache import cache
+    try:
+        cache.set(PRINT_CLIENT_SEEN_KEY % owner_id, timezone.now().timestamp(), 24 * 3600)
+    except Exception:
+        logger.warning('Could not record Print Client poll for owner %s', owner_id)
+
+
+def print_client_connected(owner):
+    """
+    Is this restaurant's Print Client running right now (it polled in the last 2 minutes)?
+    Without it a queued job prints nothing, so the web falls back to the browser print window.
+    If the cache cannot be read, assume connected (the job is queued, as before).
+    """
+    if owner is None:
+        return False
+    from django.core.cache import cache
+    try:
+        seen = cache.get(PRINT_CLIENT_SEEN_KEY % owner.pk)
+        if seen is None:
+            # Production Redis swallows errors (a dead cache reads as "nothing stored"): make
+            # sure the cache really works before concluding "no Print Client".
+            cache.set('print_client_probe', 1, 60)
+            if cache.get('print_client_probe') is None:
+                return True
+    except Exception:
+        return True
+    return bool(seen) and (timezone.now().timestamp() - float(seen)) <= PRINT_CLIENT_ONLINE_SECONDS
+
+
+def station_printed_before(order, job_type):
+    """Did this station's ticket for the order really come out (Print Client confirmed it)?"""
+    from .models_printjob import PrintJob
+    return PrintJob.objects.filter(order=order, job_type=job_type, status='completed').exists()
+
+
+def mark_queued_tickets_check_first(order, job_types=('kot', 'bot')):
+    """
+    Order placed on the web while the Print Client was off: its tickets were printed from the
+    browser, but the queued originals would print again when the Print Client comes back.
+    Mark them "may already be printed - check first" (not deleted: if the browser copy did
+    not come out, the queued one is the only ticket the kitchen gets).
+    """
+    from .models_printjob import PrintJob
+    # Only the tickets that really got a browser copy (the confirmation page opens KOT/BOT)
+    for job in PrintJob.objects.filter(order=order, status='pending', job_type__in=list(job_types)):
+        if 'REPRINT - COPY' not in job.content:
+            job.content = _with_reprint_banner(job.content, 'MAY BE PRINTED ALREADY - CHECK FIRST')
+            job.save(update_fields=['content'])
+
+
+def _with_reprint_banner(content, note, width=48):
+    """Mark a reprinted ticket/receipt at the top and bottom so nobody mistakes it for a
+    new order (the kitchen would cook it twice) or for a second original receipt."""
+    banner = ["*" * width, "*** REPRINT - COPY ***".center(width), note.center(width), "*" * width]
+    return chr(10).join(banner + [content] + banner)
+
+
+def reprint_station_ticket(order, station, mark_reprint=None):
+    """
+    Reprint a single station ticket (KOT/BOT/Buffet/Service) on demand.
+    Bypasses auto_print_* flags — always prints when items exist for that station.
+
+    Args:
+        order:   Order instance (order_items should be prefetched)
+        station: str — one of 'kitchen', 'bar', 'buffet', 'service'
+
+    Returns:
+        dict: {'printed': bool, 'errors': list}
+    """
+    from django.conf import settings
+
+    GENERATORS = {
+        'kitchen': _generate_kot_content,
+        'bar':     _generate_bot_content,
+        'buffet':  _generate_buffet_content,
+        'service': _generate_service_content,
+    }
+    PRINTER_METHODS = {
+        'kitchen': 'print_kot',
+        'bar':     'print_bot',
+        'buffet':  'print_buffet',
+        'service': 'print_service',
+    }
+    PRINTER_NAME_KEYS = {
+        'kitchen': 'kitchen_printer_name',
+        'bar':     'bar_printer_name',
+        'buffet':  'buffet_printer_name',
+        'service': 'service_printer_name',
+    }
+    JOB_TYPES = {
+        'kitchen': 'kot',
+        'bar':     'bot',
+        'buffet':  'buffet',
+        'service': 'service',
+    }
+
+    result = {'printed': False, 'errors': [], 'marked': False, 'unsure': False}
+
+    if station not in GENERATORS:
+        result['errors'].append(f'Unknown station: {station}')
+        return result
+
+    try:
+        all_items = list(order.order_items.select_related('product').all())
+        has_items = any(
+            item.product and item.product.station == station
+            for item in all_items
+        )
+        if not has_items:
+            result['errors'].append(f'No {station} items in this order')
+            return result
+
+        print_settings = get_restaurant_print_settings(order)
+        use_queue = getattr(settings, 'USE_PRINT_QUEUE', False)
+
+        if use_queue:
+            content = GENERATORS[station](order)
+            # Did this station's ticket really come out of the printer before? (completed =
+            # the Print Client confirmed it.) Then this is a copy: "do not prepare again".
+            # A Reprint whose original was never confirmed (Print Client off, out of paper...)
+            # must NOT say that, or the order would never be cooked.
+            from .models_printjob import PrintJob
+            printed_before = PrintJob.objects.filter(
+                order=order, job_type=JOB_TYPES[station], status='completed').exists()
+            if printed_before and mark_reprint is not False:
+                content = _with_reprint_banner(content, 'ALREADY PRINTED - DO NOT PREPARE AGAIN')
+                result['marked'] = True
+            elif mark_reprint:
+                content = _with_reprint_banner(content, 'ORIGINAL MAY NOT HAVE PRINTED - CHECK')
+                result['marked'] = True
+                result['unsure'] = True
+            printer_name = print_settings.get(PRINTER_NAME_KEYS[station])
+            owner = print_settings['owner']
+            job = create_print_job(owner, JOB_TYPES[station], content, order=order, printer_name=printer_name)
+            result['printed'] = True
+            logger.info(f'Queued {station.upper()} reprint job #{job.id} for Order #{order.order_number}')
+        else:
+            printer = ThermalPrinter()
+            method = getattr(printer, PRINTER_METHODS[station])
+            success = method(order)
+            result['printed'] = success
+            if not success:
+                result['errors'].append(f'{station.upper()} print failed')
+
+    except Exception as e:
+        result['errors'].append('Print operation failed')
+        logger.error(f'reprint_station_ticket error for order {order.id}: {e}', exc_info=True)
+
+    return result
+
+
+def auto_print_receipt(payment, copy=False):
     """
     Automatically print receipt after payment
     Supports both local printing (direct) and remote printing (queue)
@@ -1206,7 +1493,9 @@ def auto_print_receipt(payment):
         if use_queue:
             # Queue-based printing for hosted deployment
             content = _generate_receipt_content(payment)
-            printer_name = print_settings['receipt_printer_name']
+            if copy:  # reprint of a receipt already given: a copy, not a second original
+                content = _with_reprint_banner(content, 'DUPLICATE OF RECEIPT #%06d' % payment.id)
+            printer_name = _resolve_receipt_printer(payment.order, print_settings)
             job = create_print_job(owner, 'receipt', content, order=payment.order, payment=payment, printer_name=printer_name)
             result['receipt_printed'] = True
             logger.info(f" Queued receipt print job #{job.id} for Payment #{payment.id} (printer: {printer_name or 'auto'})")
@@ -1263,13 +1552,13 @@ def auto_print_bill(order, printed_by=None):
         if use_queue:
             # Queue-based printing for hosted deployment
             content = _generate_bill_content(order, printed_by)
-            printer_name = print_settings['receipt_printer_name']  # Use receipt printer for bills
+            printer_name = _resolve_receipt_printer(order, print_settings)
             job = create_print_job(owner, 'bill', content, order=order, printer_name=printer_name)
             result['bill_printed'] = True
             logger.info(f" Queued bill print job #{job.id} for Order #{order.order_number} (printer: {printer_name or 'auto'})")
         else:
-            # Direct local printing - use receipt printer (SAME as print_receipt method)
-            printer_name = print_settings['receipt_printer_name']
+            # Direct local printing - resolve printer by station routing
+            printer_name = _resolve_receipt_printer(order, print_settings)
             
             # Determine which printer to use - EXACT same logic as print_receipt
             if printer_name:
@@ -1317,8 +1606,10 @@ def _generate_bill_content(order, printed_by=None):
     
     lines = []
     width = 48  # 80mm thermal printer - full width utilization
-    restaurant = order.table_info.owner
-    
+    # For delivery/pickup orders table_info is None — fall back to the staff member
+    # who placed the order so we still get the correct restaurant name and currency.
+    restaurant = order.table_info.owner if order.table_info else order.ordered_by
+
     # Get currency symbol for this owner/restaurant
     currency_symbol = '$'  # Default
     if isinstance(restaurant, User):
@@ -1332,12 +1623,14 @@ def _generate_bill_content(order, printed_by=None):
                     currency_symbol = owner.get_currency_symbol()
         except Exception:
             pass
-    
+
     # Get restaurant name - use main restaurant name for branch staff
-    if restaurant.role and restaurant.role.name == 'branch_owner':
+    if not restaurant:
+        restaurant_name = "RESTAURANT NAME"
+    elif restaurant.role and restaurant.role.name == 'branch_owner':
         from restaurant.models import Restaurant
         branch_restaurant = Restaurant.objects.filter(
-            branch_owner=restaurant, 
+            branch_owner=restaurant,
             is_main_restaurant=False
         ).first()
         if branch_restaurant and branch_restaurant.parent_restaurant:
@@ -1361,8 +1654,8 @@ def _generate_bill_content(order, printed_by=None):
     lines.append(f"Order: {order.order_number}")
     lines.append(f"Date: {timezone.localtime(timezone.now()).strftime('%b %d, %Y')}")
     lines.append(f"Time: {timezone.localtime(timezone.now()).strftime('%H:%M')}")
-    lines.append(f"Table: {order.table_info.tbl_no or 'Takeaway'}")
-    
+    lines.append(f"Table: {(order.table_info.tbl_no if order.table_info else None) or 'Takeaway'}")
+
     # Ordered by (person who created the order)
     ordered_by = order.ordered_by
     if ordered_by:
@@ -1378,12 +1671,12 @@ def _generate_bill_content(order, printed_by=None):
             role = "Customer"
         else:
             role = "Staff"
-        
+
         full_name = f"{ordered_by.first_name} {ordered_by.last_name}".strip()
         if not full_name:
             full_name = ordered_by.username
         lines.append(f"Ordered by: {full_name} ({role})")
-    
+
     # Printed by (person who requested bill print)
     if printed_by:
         if hasattr(printed_by, 'is_cashier') and printed_by.is_cashier():
@@ -1405,31 +1698,80 @@ def _generate_bill_content(order, printed_by=None):
     # Items section
     lines.append("ITEMS:")
     lines.append("-" * width)
-    
+
+    # Evaluate items once — reuse for display AND totals (avoids re-querying order_items)
+    _items = list(order.order_items.select_related(
+        'product', 'product__main_category', 'product__sub_category'
+    ).all())
+
     # Items list with better alignment
-    for item in order.order_items.all():
-        item_total = item.get_total_price()
+    for item in _items:
+        item_total = item.get_subtotal()
         qty_str = f"{item.quantity}x"
-        item_name = item.product.name[:width-16]  # Truncate long names
+        item_name = (item.product.name if item.product else '[deleted]')[:width-16]
         price_str = f"{currency_symbol}{float(item_total):.2f}"
-        
+
         # Format: "2x Item Name..................$10.00"
         name_section = f"{qty_str:4} {item_name}"
         dots_needed = width - len(name_section) - len(price_str)
-        line = name_section + ("." * dots_needed) + price_str
+        line = name_section + ("." * max(0, dots_needed)) + price_str
         lines.append(line)
-    
+
     # Separator
     lines.append("-" * width)
-    
-    # Totals section
-    subtotal = order.get_subtotal()
-    discount = order.get_total_discount() if hasattr(order, 'get_total_discount') else Decimal('0')
-    
-    # Get tax from Order model which has correct tax rate logic
-    tax_amount = order.get_tax_amount()
-    tax_percentage = order.tax_rate if hasattr(order, 'tax_rate') else 8.0  # tax_rate property returns percentage
-    total = order.get_total() if hasattr(order, 'get_total') else (subtotal - discount + tax_amount)
+
+    # Totals — compute directly from already-fetched items (no extra SQL)
+    from decimal import Decimal as _D
+    subtotal = sum(item.get_subtotal() for item in _items)
+
+    # Prefetch all active promotions in one query to avoid N+1 per line item
+    _products_with_promo = [item.product for item in _items if item.product]
+    if _products_with_promo:
+        from django.utils import timezone as _tz
+        from restaurant.models import HappyHourPromotion
+        _now = _tz.localtime(_tz.now())
+        _cur_day = str(_now.weekday() + 1)
+        _cur_time = _now.time()
+        _pid_set = [p.id for p in _products_with_promo]
+        _cid_set = [p.main_category_id for p in _products_with_promo if p.main_category_id]
+        _sid_set = [p.sub_category_id for p in _products_with_promo if p.sub_category_id]
+        from django.db.models import Q as _Q
+        _all_promos = list(
+            HappyHourPromotion.objects.filter(
+                is_active=True,
+                days_of_week__contains=_cur_day,
+            ).filter(
+                _Q(products__id__in=_pid_set) |
+                _Q(main_categories__id__in=_cid_set) |
+                _Q(sub_categories__id__in=_sid_set)
+            ).prefetch_related('products', 'main_categories', 'sub_categories')
+            .order_by('-discount_percentage')
+            .distinct()
+        )
+        for _prod in _products_with_promo:
+            _best = None
+            for _hp in _all_promos:
+                _t_ok = (
+                    (_hp.start_time <= _hp.end_time and _hp.start_time <= _cur_time <= _hp.end_time) or
+                    (_hp.start_time > _hp.end_time and (_cur_time >= _hp.start_time or _cur_time <= _hp.end_time))
+                )
+                if not _t_ok:
+                    continue
+                _match = (
+                    any(p.id == _prod.id for p in _hp.products.all()) or
+                    (_prod.main_category_id and any(c.id == _prod.main_category_id for c in _hp.main_categories.all())) or
+                    (_prod.sub_category_id and any(s.id == _prod.sub_category_id for s in _hp.sub_categories.all()))
+                )
+                if _match:
+                    _best = _hp
+                    break
+            _prod._active_promotion_cache = _best
+
+    # Happy-hour prices are already in each line's unit price (and so in the subtotal):
+    # a discount worked out from today's promotion would count it twice
+    discount = _D('0')
+
+    tax_amount, tax_percentage, total = _charged_amounts(order, subtotal)
     
     # Subtotal
     subtotal_label = "Subtotal:"
@@ -1449,10 +1791,11 @@ def _generate_bill_content(order, printed_by=None):
     tax_value = f"{currency_symbol}{float(tax_amount):.2f}"
     spacing = width - len(tax_label) - len(tax_value)
     lines.append(tax_label + (" " * spacing) + tax_value)
-    
+    lines.extend(_delivery_fee_lines(order, currency_symbol, width))
+
     # Separator
     lines.append("-" * width)
-    
+
     # Grand Total
     total_label = "TOTAL DUE:"
     total_value = f"{currency_symbol}{float(total):.2f}"
@@ -1491,6 +1834,63 @@ def _generate_bill_content(order, printed_by=None):
     return "\n".join(lines)
 
 
+def _generate_staff_meal_content(order):
+    """One slip for a staff meal: every item from every station, who ate it, no prices."""
+    width = 48
+    meal = getattr(order, 'staff_meal', None)
+    lines = ["=" * width, "STAFF MEAL - NOT FOR SALE".center(width), "=" * width, ""]
+    lines.append(f"Restaurant: {get_restaurant_display_name(order)}")
+    lines.append(f"Order #: {order.order_number}")
+    if order.table_info:
+        lines.append(f"Table: {order.table_info.tbl_no}")
+    else:
+        lines.append(f"Type: {order.get_order_type_display()}")
+    lines.append(f"Time: {timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M')}")
+    if meal is not None:
+        who = meal.staff_name + (f" ({meal.staff_role})" if meal.staff_role else "")
+        for line in textwrap.wrap(f"Staff: {who}", width=width) or ['Staff:']:
+            lines.append(line)
+        if meal.approved_by:
+            lines.append(f"Approved by: {meal.approved_by}"[:width])
+        if meal.recorded_by:
+            rb = meal.recorded_by
+            lines.append(f"Recorded by: {(rb.first_name + ' ' + rb.last_name).strip() or rb.username}"[:width])
+    lines.append("-" * width)
+    lines.append("ITEMS:")
+    items = list(order.order_items.select_related('product').all())
+    for item in items:
+        name = item.product.name if item.product else 'Item'
+        lines.append(f"{str(item.quantity) + 'x':4} {name}"[:width])
+        if item.special_notes:
+            for w in textwrap.wrap(f"Note: {item.special_notes}", width=width - 6):
+                lines.append(f"     {w}")
+    if order.special_instructions:
+        for w in textwrap.wrap(f"Note: {_strip_sync_tags(order.special_instructions)}", width=width):
+            lines.append(w)
+    lines.append("-" * width)
+    lines.append(f"Total Items: {len(items):>2}  |  Total Qty: {sum(i.quantity for i in items):>2}")
+    lines.append("-" * width)
+    lines.append("NO PAYMENT - NOT A SALE".center(width))
+    lines.append("=" * width)
+    return chr(10).join(lines)
+
+
+def print_staff_meal_slip(order, print_settings=None):
+    """Queue the staff meal slip on the receipt printer. Returns True when queued."""
+    from django.conf import settings
+    if not getattr(settings, 'USE_PRINT_QUEUE', False):
+        return False
+    try:
+        print_settings = print_settings or get_restaurant_print_settings(order)
+        content = _generate_staff_meal_content(order)
+        printer_name = _resolve_receipt_printer(order, print_settings)
+        create_print_job(print_settings['owner'], 'staff_meal', content, order=order, printer_name=printer_name)
+        return True
+    except Exception:
+        logger.exception('Staff meal slip failed for order %s', order.pk)
+        return False
+
+
 def _generate_kot_content(order):
     """Generate KOT text content (standalone function for queue-based printing)"""
     lines = []
@@ -1507,7 +1907,7 @@ def _generate_kot_content(order):
     lines.append("")
     lines.append(f"Restaurant: {restaurant_name}")
     lines.append(f"Order #: {order.order_number}")
-    lines.append(f"Table: {order.table_info.tbl_no}")
+    lines.append(f"Table: {order.table_info.tbl_no if order.table_info else 'N/A'}")
     lines.append(f"Time: {timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M')}")
     
     # Show who placed the order
@@ -1539,16 +1939,16 @@ def _generate_kot_content(order):
     lines.append("KITCHEN ITEMS:")
     lines.append("-" * width)
     
-    kitchen_items = [item for item in order.order_items.all() if item.product.station == 'kitchen']
-    
+    kitchen_items = [item for item in order.order_items.select_related('product').all() if item.product and item.product.station == 'kitchen']
+
     for item in kitchen_items:
         # Item name and quantity - left aligned
         qty_text = f"{item.quantity}x"
         lines.append(f"{qty_text:4} {item.product.name}")
-        
+
         # Special instructions if any
         if order.special_instructions:
-            wrapped = textwrap.wrap(f"Note: {order.special_instructions}", width=width-6)
+            wrapped = textwrap.wrap(f"Note: {_strip_sync_tags(order.special_instructions)}", width=width-6)
             for line in wrapped:
                 lines.append(f"     {line}")
     
@@ -1581,7 +1981,7 @@ def _generate_bot_content(order):
     lines.append("")
     lines.append(f"Restaurant: {restaurant_name}")
     lines.append(f"Order #: {order.order_number}")
-    lines.append(f"Table: {order.table_info.tbl_no}")
+    lines.append(f"Table: {order.table_info.tbl_no if order.table_info else 'N/A'}")
     lines.append(f"Time: {timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M')}")
     
     # Show who placed the order
@@ -1613,7 +2013,7 @@ def _generate_bot_content(order):
     lines.append("BAR ITEMS:")
     lines.append("-" * width)
     
-    bar_items = [item for item in order.order_items.all() if item.product.station == 'bar']
+    bar_items = [item for item in order.order_items.select_related('product').all() if item.product and item.product.station == 'bar']
     
     for item in bar_items:
         # Item name and quantity - left aligned
@@ -1622,7 +2022,7 @@ def _generate_bot_content(order):
         
         # Special instructions if any
         if order.special_instructions:
-            wrapped = textwrap.wrap(f"Note: {order.special_instructions}", width=width-6)
+            wrapped = textwrap.wrap(f"Note: {_strip_sync_tags(order.special_instructions)}", width=width-6)
             for line in wrapped:
                 lines.append(f"     {line}")
     
@@ -1655,7 +2055,7 @@ def _generate_buffet_content(order):
     lines.append("")
     lines.append(f"Restaurant: {restaurant_name}")
     lines.append(f"Order #: {order.order_number}")
-    lines.append(f"Table: {order.table_info.tbl_no}")
+    lines.append(f"Table: {order.table_info.tbl_no if order.table_info else 'N/A'}")
     lines.append(f"Time: {timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M')}")
     
     # Show who placed the order
@@ -1687,7 +2087,7 @@ def _generate_buffet_content(order):
     lines.append("BUFFET ITEMS:")
     lines.append("-" * width)
     
-    buffet_items = [item for item in order.order_items.all() if item.product.station == 'buffet']
+    buffet_items = [item for item in order.order_items.select_related('product').all() if item.product and item.product.station == 'buffet']
     
     for item in buffet_items:
         # Item name and quantity - left aligned
@@ -1696,7 +2096,7 @@ def _generate_buffet_content(order):
         
         # Special instructions if any
         if order.special_instructions:
-            wrapped = textwrap.wrap(f"Note: {order.special_instructions}", width=width-6)
+            wrapped = textwrap.wrap(f"Note: {_strip_sync_tags(order.special_instructions)}", width=width-6)
             for line in wrapped:
                 lines.append(f"     {line}")
     
@@ -1729,7 +2129,7 @@ def _generate_service_content(order):
     lines.append("")
     lines.append(f"Restaurant: {restaurant_name}")
     lines.append(f"Order #: {order.order_number}")
-    lines.append(f"Table: {order.table_info.tbl_no}")
+    lines.append(f"Table: {order.table_info.tbl_no if order.table_info else 'N/A'}")
     lines.append(f"Time: {timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M')}")
     
     # Show who placed the order
@@ -1761,7 +2161,7 @@ def _generate_service_content(order):
     lines.append("SERVICE ITEMS:")
     lines.append("-" * width)
     
-    service_items = [item for item in order.order_items.all() if item.product.station == 'service']
+    service_items = [item for item in order.order_items.select_related('product').all() if item.product and item.product.station == 'service']
     
     for item in service_items:
         # Item name and quantity - left aligned
@@ -1770,7 +2170,7 @@ def _generate_service_content(order):
         
         # Special instructions if any
         if order.special_instructions:
-            wrapped = textwrap.wrap(f"Note: {order.special_instructions}", width=width-6)
+            wrapped = textwrap.wrap(f"Note: {_strip_sync_tags(order.special_instructions)}", width=width-6)
             for line in wrapped:
                 lines.append(f"     {line}")
     
@@ -1804,7 +2204,7 @@ def _generate_kot_content_for_items(order, items_list):
     lines.append("")
     lines.append(f"Restaurant: {restaurant_name}")
     lines.append(f"Order #: {order.order_number}")
-    lines.append(f"Table: {order.table_info.tbl_no}")
+    lines.append(f"Table: {order.table_info.tbl_no if order.table_info else 'N/A'}")
     lines.append(f"Time: {timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M')}")
     
     # Show who added the items
@@ -1836,7 +2236,7 @@ def _generate_kot_content_for_items(order, items_list):
     lines.append("NEW KITCHEN ITEMS:")
     lines.append("-" * width)
     
-    kitchen_items = [item for item in items_list if item.product.station == 'kitchen']
+    kitchen_items = [item for item in items_list if item.product and item.product.station == 'kitchen']
     
     for item in kitchen_items:
         # Item name and quantity - left aligned
@@ -1874,7 +2274,7 @@ def _generate_bot_content_for_items(order, items_list):
     lines.append("")
     lines.append(f"Restaurant: {restaurant_name}")
     lines.append(f"Order #: {order.order_number}")
-    lines.append(f"Table: {order.table_info.tbl_no}")
+    lines.append(f"Table: {order.table_info.tbl_no if order.table_info else 'N/A'}")
     lines.append(f"Time: {timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M')}")
     
     # Show who added the items
@@ -1906,7 +2306,7 @@ def _generate_bot_content_for_items(order, items_list):
     lines.append("NEW BAR ITEMS:")
     lines.append("-" * width)
     
-    bar_items = [item for item in items_list if item.product.station == 'bar']
+    bar_items = [item for item in items_list if item.product and item.product.station == 'bar']
     
     for item in bar_items:
         # Item name and quantity - left aligned
@@ -1944,7 +2344,7 @@ def _generate_buffet_content_for_items(order, items_list):
     lines.append("")
     lines.append(f"Restaurant: {restaurant_name}")
     lines.append(f"Order #: {order.order_number}")
-    lines.append(f"Table: {order.table_info.tbl_no}")
+    lines.append(f"Table: {order.table_info.tbl_no if order.table_info else 'N/A'}")
     lines.append(f"Time: {timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M')}")
     
     # Show who added the items
@@ -1976,7 +2376,7 @@ def _generate_buffet_content_for_items(order, items_list):
     lines.append("NEW BUFFET ITEMS:")
     lines.append("-" * width)
     
-    buffet_items = [item for item in items_list if item.product.station == 'buffet']
+    buffet_items = [item for item in items_list if item.product and item.product.station == 'buffet']
     
     for item in buffet_items:
         # Item name and quantity - left aligned
@@ -2014,7 +2414,7 @@ def _generate_service_content_for_items(order, items_list):
     lines.append("")
     lines.append(f"Restaurant: {restaurant_name}")
     lines.append(f"Order #: {order.order_number}")
-    lines.append(f"Table: {order.table_info.tbl_no}")
+    lines.append(f"Table: {order.table_info.tbl_no if order.table_info else 'N/A'}")
     lines.append(f"Time: {timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M')}")
     
     # Show who added the items
@@ -2046,7 +2446,7 @@ def _generate_service_content_for_items(order, items_list):
     lines.append("NEW SERVICE ITEMS:")
     lines.append("-" * width)
     
-    service_items = [item for item in items_list if item.product.station == 'service']
+    service_items = [item for item in items_list if item.product and item.product.station == 'service']
     
     for item in service_items:
         # Item name and quantity - left aligned
@@ -2115,10 +2515,10 @@ def auto_print_new_items(order, new_items):
             return result
         
         # Check for items by station in NEW items only
-        has_kitchen_items = any(item.product.station == 'kitchen' for item in new_items)
-        has_bar_items = any(item.product.station == 'bar' for item in new_items)
-        has_buffet_items = any(item.product.station == 'buffet' for item in new_items)
-        has_service_items = any(item.product.station == 'service' for item in new_items)
+        has_kitchen_items = any(item.product and item.product.station == 'kitchen' for item in new_items)
+        has_bar_items = any(item.product and item.product.station == 'bar' for item in new_items)
+        has_buffet_items = any(item.product and item.product.station == 'buffet' for item in new_items)
+        has_service_items = any(item.product and item.product.station == 'service' for item in new_items)
         
         # Determine print mode
         use_queue = getattr(settings, 'USE_PRINT_QUEUE', False)
@@ -2162,12 +2562,18 @@ def auto_print_new_items(order, new_items):
                 logger.warning("Windows printing not available - skipping direct print")
                 return result
             
+            def _resolve_printer(name):
+                """Return ThermalPrinter for name if it exists, else auto-detect."""
+                if name:
+                    _check = ThermalPrinter()
+                    if _check._printer_exists(name):
+                        return ThermalPrinter(printer_name=name)
+                return ThermalPrinter()
+
             if has_kitchen_items and print_settings['auto_print_kot']:
                 content = _generate_kot_content_for_items(order, new_items)
                 printer_name = print_settings['kitchen_printer_name']
-                
-                # Use ThermalPrinter class for direct printing with ESC/POS formatting
-                printer = ThermalPrinter(printer_name)
+                printer = _resolve_printer(printer_name)
                 thermal_content = printer._format_for_thermal(content, "KOT")
                 success = printer.print_text(thermal_content, job_name=f"Additional-KOT-{order.order_number}")
                 if success:
@@ -2175,13 +2581,11 @@ def auto_print_new_items(order, new_items):
                     logger.info(f"Printed additional KOT for Order #{order.order_number}")
                 else:
                     result['errors'].append('KOT print failed')
-            
+
             if has_bar_items and print_settings['auto_print_bot']:
                 content = _generate_bot_content_for_items(order, new_items)
                 printer_name = print_settings['bar_printer_name']
-                
-                # Use ThermalPrinter class for direct printing with ESC/POS formatting
-                printer = ThermalPrinter(printer_name)
+                printer = _resolve_printer(printer_name)
                 thermal_content = printer._format_for_thermal(content, "BOT")
                 success = printer.print_text(thermal_content, job_name=f"Additional-BOT-{order.order_number}")
                 if success:
@@ -2189,13 +2593,11 @@ def auto_print_new_items(order, new_items):
                     logger.info(f"Printed additional BOT for Order #{order.order_number}")
                 else:
                     result['errors'].append('BOT print failed')
-            
+
             if has_buffet_items and print_settings.get('auto_print_buffet', False):
                 content = _generate_buffet_content_for_items(order, new_items)
                 printer_name = print_settings.get('buffet_printer_name')
-                
-                # Use ThermalPrinter class for direct printing with ESC/POS formatting
-                printer = ThermalPrinter(printer_name)
+                printer = _resolve_printer(printer_name)
                 thermal_content = printer._format_for_thermal(content, "BUFFET")
                 success = printer.print_text(thermal_content, job_name=f"Additional-BUFFET-{order.order_number}")
                 if success:
@@ -2203,13 +2605,11 @@ def auto_print_new_items(order, new_items):
                     logger.info(f"Printed additional BUFFET for Order #{order.order_number}")
                 else:
                     result['errors'].append('BUFFET print failed')
-            
+
             if has_service_items and print_settings.get('auto_print_service', False):
                 content = _generate_service_content_for_items(order, new_items)
                 printer_name = print_settings.get('service_printer_name')
-                
-                # Use ThermalPrinter class for direct printing with ESC/POS formatting
-                printer = ThermalPrinter(printer_name)
+                printer = _resolve_printer(printer_name)
                 thermal_content = printer._format_for_thermal(content, "SERVICE")
                 success = printer.print_text(thermal_content, job_name=f"Additional-SERVICE-{order.order_number}")
                 if success:
@@ -2234,8 +2634,10 @@ def _generate_receipt_content(payment):
     lines = []
     width = 48  # 80mm thermal printer - full width utilization
     order = payment.order
-    restaurant = order.table_info.owner
-    
+    # For delivery/pickup orders table_info is None — fall back to the staff member
+    # who placed the order so we still get the correct restaurant name and currency.
+    restaurant = order.table_info.owner if order.table_info else order.ordered_by
+
     # Get currency symbol for this owner/restaurant
     currency_symbol = '$'  # Default
     if isinstance(restaurant, User):
@@ -2250,13 +2652,15 @@ def _generate_receipt_content(payment):
                     currency_symbol = owner.get_currency_symbol()
         except Exception:
             pass
-    
+
     # Get restaurant name - use main restaurant name for branch staff
-    if restaurant.role and restaurant.role.name == 'branch_owner':
+    if not restaurant:
+        restaurant_name = "RESTAURANT NAME"
+    elif restaurant.role and restaurant.role.name == 'branch_owner':
         # For branch owners, show the main restaurant name
         from restaurant.models import Restaurant
         branch_restaurant = Restaurant.objects.filter(
-            branch_owner=restaurant, 
+            branch_owner=restaurant,
             is_main_restaurant=False
         ).first()
         if branch_restaurant and branch_restaurant.parent_restaurant:
@@ -2265,12 +2669,12 @@ def _generate_receipt_content(payment):
             restaurant_name = (restaurant.restaurant_name or "RESTAURANT NAME").upper()
     else:
         restaurant_name = (restaurant.restaurant_name or "RESTAURANT NAME").upper()
-    
+
     # Restaurant Header - EXACTLY like HTML
     lines.append(restaurant_name.center(width))
-    
+
     # Description - EXACTLY like HTML
-    if restaurant.restaurant_description:
+    if restaurant and restaurant.restaurant_description:
         lines.append(restaurant.restaurant_description.center(width))
     else:
         lines.append("Cashier Food & Service".center(width))
@@ -2286,8 +2690,8 @@ def _generate_receipt_content(payment):
     lines.append(f"Order: {order.order_number}")
     lines.append(f"Date: {timezone.localtime(timezone.now()).strftime('%b %d, %Y')}")
     lines.append(f"Time: {timezone.localtime(timezone.now()).strftime('%H:%M')}")
-    lines.append(f"Table: {order.table_info.tbl_no or 'Takeaway'}")
-    
+    lines.append(f"Table: {(order.table_info.tbl_no if order.table_info else None) or 'Takeaway'}")
+
     # Processed by (with role) - exactly like HTML
     processor = payment.processed_by
     if processor:
@@ -2310,30 +2714,30 @@ def _generate_receipt_content(payment):
     # Items section
     lines.append("ITEMS:")
     lines.append("-" * width)
+    # Evaluate items once — reuse for display AND totals (avoids re-querying order_items)
+    _items = list(order.order_items.select_related('product').all())
     # Items list with better alignment
-    for item in order.order_items.all():
-        item_total = item.get_total_price()
+    for item in _items:
+        item_total = item.get_subtotal()
         qty_str = f"{item.quantity}x"
-        item_name = item.product.name[:width-16]  # Truncate long names
+        item_name = (item.product.name if item.product else '[deleted]')[:width-16]
         price_str = f"{currency_symbol}{float(item_total):.2f}"
-        
+
         # Format: "2x Item Name..................$10.00"
         name_section = f"{qty_str:4} {item_name}"
         dots_needed = width - len(name_section) - len(price_str)
-        line = name_section + ("." * dots_needed) + price_str
+        line = name_section + ("." * max(0, dots_needed)) + price_str
         lines.append(line)
-    
+
     # Dotted separator - EXACTLY like HTML
     lines.append("-" * width)
-    # Totals section - EXACTLY like HTML
-    subtotal = order.get_subtotal()
-    discount = order.get_total_discount() if hasattr(order, 'get_total_discount') else Decimal('0')
-    
-    # Get tax from Order model which has correct tax rate logic
-    tax_amount = order.get_tax_amount()
-    tax_percentage = order.tax_rate if hasattr(order, 'tax_rate') else 8.0  # tax_rate property returns percentage
-    total = order.get_total() if hasattr(order, 'get_total') else (subtotal - discount + tax_amount)
-    
+    # Totals — computed from already-fetched items (no extra SQL)
+    subtotal = sum(item.get_subtotal() for item in _items)
+    # Happy-hour prices are already in each line's unit price (and so in the subtotal):
+    # a discount worked out from today's promotion would count it twice
+    discount = Decimal('0')
+    tax_amount, tax_percentage, total = _charged_amounts(order, subtotal)
+
     # Subtotal - right-aligned EXACTLY like HTML
     subtotal_label = "Subtotal:"
     subtotal_value = f"{currency_symbol}{float(subtotal):.2f}"
@@ -2352,71 +2756,58 @@ def _generate_receipt_content(payment):
     tax_value = f"{currency_symbol}{float(tax_amount):.2f}"
     spacing = width - len(tax_label) - len(tax_value)
     lines.append(tax_label + (" " * spacing) + tax_value)
-    
+    lines.extend(_delivery_fee_lines(order, currency_symbol, width))
+
     # Dotted separator - EXACTLY like HTML
     lines.append("-" * width)
-    
+
     # Grand Total - right-aligned EXACTLY like HTML
     total_label = "TOTAL:"
     total_value = f"{currency_symbol}{float(total):.2f}"
     spacing = width - len(total_label) - len(total_value)
     lines.append(total_label + (" " * spacing) + total_value)
-    
+
+    # Payment method section - show all non-voided payments on this order
+    lines.append("-" * width)
+    method_labels = {
+        'cash':    'Cash',
+        'card':    'Card',
+        'digital': 'Digital / Mobile',
+        'voucher': 'Voucher',
+        'loyalty': 'Loyalty points',
+        'marketplace': 'EasyFix Marketplace',  # marketplace_link add-on
+    }
+    all_payments = list(order.payments.filter(is_voided=False).order_by('id'))
+    if len(all_payments) == 1:
+        # Single payment — compact one-liner
+        m = all_payments[0]
+        method_str = method_labels.get(m.payment_method, m.payment_method.title())
+        pay_label = f"Payment ({method_str}):"
+        pay_value = f"{currency_symbol}{float(m.amount):.2f}"
+        spacing = width - len(pay_label) - len(pay_value)
+        lines.append(pay_label + (" " * spacing) + pay_value)
+    elif len(all_payments) > 1:
+        # Split payment — list each method
+        lines.append("PAYMENT BREAKDOWN:")
+        for m in all_payments:
+            method_str = method_labels.get(m.payment_method, m.payment_method.title())
+            pay_label = f"  {method_str}:"
+            pay_value = f"{currency_symbol}{float(m.amount):.2f}"
+            spacing = width - len(pay_label) - len(pay_value)
+            lines.append(pay_label + (" " * spacing) + pay_value)
+
+    # Partial payment: what is still owed (as on the web receipt's "Balance due")
+    balance_due = total - sum((m.amount for m in all_payments), Decimal('0'))
+    if balance_due > 0:
+        bal_label = "BALANCE DUE:"
+        bal_value = f"{currency_symbol}{float(balance_due):.2f}"
+        lines.append(bal_label + (" " * max(1, width - len(bal_label) - len(bal_value))) + bal_value)
+
     # Dotted separator - EXACTLY like HTML
     lines.append("-" * width)
     # NO blank line here
-    # Payment section - EXACTLY like HTML
-    lines.append("PAYMENT:")
-    # NO blank line after PAYMENT:
-    # Payment method - right-aligned EXACTLY like HTML
-    method_names = {
-        'cash': 'Cash',
-        'card': 'Card',
-        'digital': 'Digital Payment',
-        'voucher': 'Voucher'
-    }
-    payment_method = method_names.get(payment.payment_method, payment.payment_method.title())
-    
-    method_label = "Method:"
-    spacing = width - len(method_label) - len(payment_method)
-    lines.append(method_label + (" " * spacing) + payment_method)
-    
-    # Amount paid - right-aligned EXACTLY like HTML
-    amount_label = "Amount Paid:"
-    amount_value = f"{currency_symbol}{float(payment.amount):.2f}"
-    spacing = width - len(amount_label) - len(amount_value)
-    lines.append(amount_label + (" " * spacing) + amount_value)
-    
-    # Reference number (if any) - right-aligned EXACTLY like HTML
-    if payment.reference_number:
-        ref_label = "Reference:"
-        ref_value = payment.reference_number
-        spacing = width - len(ref_label) - len(ref_value)
-        lines.append(ref_label + (" " * spacing) + ref_value)
-    
-    # Change (for cash) - right-aligned EXACTLY like HTML
-    if payment.payment_method == 'cash' and payment.amount > total:
-        change = payment.amount - total
-        change_label = "Change:"
-        change_value = f"{currency_symbol}{float(change):.2f}"
-        spacing = width - len(change_label) - len(change_value)
-        lines.append(change_label + (" " * spacing) + change_value)
-    
-    # Remaining balance (for partial) - right-aligned EXACTLY like HTML
-    total_paid = order.payments.filter(is_voided=False).aggregate(
-        total=Sum('amount'))['total'] or Decimal('0.00')
-    
-    if total_paid < order.total_amount:
-        remaining = order.total_amount - total_paid
-        remaining_label = "Remaining:"
-        remaining_value = f"${float(remaining):.2f}"
-        spacing = width - len(remaining_label) - len(remaining_value)
-        lines.append(remaining_label + (" " * spacing) + remaining_value)
-    
-    # Dotted separator - EXACTLY like HTML
-    lines.append("-" * width)
     # Footer - centered EXACTLY like HTML
     lines.append("Thank you for dining with us!".center(width))
     lines.append("Please come again".center(width))
-    
+
     return "\n".join(lines)

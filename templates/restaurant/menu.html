@@ -1,14 +1,15 @@
-﻿{% extends base_template %}
+{% extends base_template %}
+{% load i18n %}
 {% load restaurant_tags %}
 
-{% block title %}Menu - {{ restaurant_name|default:"Restaurant" }}{% endblock %}
+{% block title %}{% translate "Menu" %} - {{ restaurant_name|default:"Restaurant" }}{% endblock %}
 
 {% block extra_css %}
 <style>
     /* Search Dropdown Styles */
     #searchResultsDropdown {
         background: #ffffff !important;
-        border-radius: 12px !important;
+        border-radius: 4px!important;
         box-shadow: 0 10px 40px rgba(0,0,0,0.3) !important;
         border: 1px solid rgba(0,0,0,0.1) !important;
     }
@@ -26,7 +27,7 @@
         height: 480px; /* Increased height a bit more */
         border: none;
         box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-        border-radius: 8px;
+        border-radius: 4px;
         overflow: hidden;
     }
 
@@ -44,7 +45,7 @@
     .no-image-placeholder {
         height: 200px; /* Increased to match product-image height */
         width: 100%;
-        background: linear-gradient(135deg, #f8f9fa, #e9ecef);
+        background: #f8f9fa;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -113,7 +114,7 @@
     @media (max-width: 768px) {
         .category-tabs {
             padding: 0.15rem 0;
-            background: linear-gradient(135deg, #ffffff, #f8f9fa);
+            background: #ffffff;
             box-shadow: 0 1px 2px rgba(0,0,0,0.03);
             border-bottom: 1px solid #f1f3f4;
         }
@@ -139,7 +140,7 @@
     @media (max-width: 576px) {
         .category-tabs {
             padding: 0.18rem 0;
-            background: linear-gradient(135deg, #ffffff, #f8f9fa);
+            background: #ffffff;
             box-shadow: 0 1px 3px rgba(0,0,0,0.04);
             border-bottom: 1px solid #e9ecef;
         }
@@ -189,7 +190,7 @@
         top: 0;
         bottom: 0;
         width: 10px;
-        background: linear-gradient(to right, rgba(255,255,255,0.9), transparent);
+        background: rgba(255,255,255,0.9);
         pointer-events: none;
         z-index: 2;
         opacity: 0;
@@ -203,7 +204,7 @@
         top: 0;
         bottom: 0;
         width: 10px;
-        background: linear-gradient(to left, rgba(255,255,255,0.9), transparent);
+        background: rgba(255,255,255,0.9);
         pointer-events: none;
         z-index: 2;
         opacity: 0;
@@ -280,7 +281,7 @@
         font-weight: 600;
         color: #6c757d;
         transition: all 0.3s ease;
-        border-radius: 20px;
+        border-radius: 4px;
         margin: 0;
         background: #f8f9fa;
         font-size: 0.8rem;
@@ -304,7 +305,7 @@
             font-weight: 600;
             margin: 0;
             border-radius: 6px;
-            background: linear-gradient(135deg, #f8f9fa, #e9ecef);
+            background: #f8f9fa;
             border: 1px solid rgba(0,0,0,0.06);
             box-shadow: 0 1px 1px rgba(0,0,0,0.01);
             min-width: auto;
@@ -316,7 +317,7 @@
         .nav-tabs .nav-link {
             padding: 0.12rem 0.28rem;
             font-size: 0.52rem;
-            border-radius: 7px;
+            border-radius: 4px;
             box-shadow: 0 1px 1px rgba(0,0,0,0.01);
             font-weight: 620;
             letter-spacing: 0;
@@ -338,7 +339,7 @@
     /* Mobile hover effects */
     @media (max-width: 768px) {
         .nav-tabs .nav-link:hover {
-            background: linear-gradient(135deg, #e9ecef, #dee2e6);
+            background: #e9ecef;
             transform: translateY(-1px) scale(1.01);
             box-shadow: 0 2px 8px rgba(0,0,0,0.1);
         }
@@ -352,7 +353,7 @@
     }
 
     .nav-tabs .nav-link.active {
-        background: linear-gradient(135deg, #495057, #343a40);
+        background: #495057;
         color: white;
         border-color: transparent;
         transform: translateY(-1px);
@@ -362,7 +363,7 @@
     /* Mobile active state styling */
     @media (max-width: 768px) {
         .nav-tabs .nav-link.active {
-            background: linear-gradient(135deg, #495057, #343a40);
+            background: #495057;
             color: white;
             transform: translateY(-1px) scale(1.02);
             box-shadow: 0 2px 8px rgba(73, 80, 87, 0.25);
@@ -372,7 +373,7 @@
 
     @media (max-width: 576px) {
         .nav-tabs .nav-link.active {
-            background: linear-gradient(135deg, #495057, #343a40);
+            background: #495057;
             transform: translateY(-1px) scale(1.03);
             box-shadow: 0 2px 10px rgba(73, 80, 87, 0.3);
             border: 1px solid rgba(255, 255, 255, 0.15);
@@ -385,17 +386,17 @@
     }
 
     .price-badge {
-        background: linear-gradient(135deg, #fd7e14, #ff8c00);
+        background: #fd7e14;
         color: white;
         font-weight: 700;
         font-size: 1rem;
         padding: 0.4rem 0.8rem;
-        border-radius: 15px;
+        border-radius: 4px;
         box-shadow: 0 2px 6px rgba(253, 126, 20, 0.3);
     }
     
     .promotional-price {
-        background: linear-gradient(135deg, #28a745, #20c997) !important;
+        background: #28a745 !important;
         box-shadow: 0 2px 6px rgba(40, 167, 69, 0.3) !important;
         animation: priceGlow 2s infinite;
     }
@@ -417,10 +418,10 @@
     }
     
     .happy-hour-badge {
-        background: linear-gradient(45deg, #ff6b6b, #ffa500);
+        background: #ff6b6b;
         color: white;
         padding: 0.2rem 0.5rem;
-        border-radius: 10px;
+        border-radius: 4px;
         font-size: 0.7rem;
         font-weight: 600;
         text-transform: uppercase;
@@ -439,8 +440,8 @@
 
     /* Make only the subcategory header bar match product card widths */
     .subcategory-card {
-        background: linear-gradient(135deg, #ffffff, #f8f9fa);
-        border-radius: 8px;
+        background: #ffffff;
+        border-radius: 4px;
         border: 1px solid #e9ecef;
         box-shadow: 0 3px 10px rgba(0,0,0,0.06);
         overflow: hidden;
@@ -450,7 +451,7 @@
 
     /* Only the subcategory HEADER BAR matches product card width */
     .subcategory-header {
-        background: linear-gradient(135deg, #495057, #343a40);
+        background: #495057;
         color: white;
         padding: 0.25rem 0.7rem;
         position: relative;
@@ -458,7 +459,7 @@
         /* Make header bar take full width of container */
         width: 100%;
         margin: 0;
-        border-radius: 8px;
+        border-radius: 4px;
         margin-bottom: 1rem;
     }
 
@@ -547,12 +548,13 @@
     .add-to-cart-btn {
         background: #d63384;
         border: none;
-        border-radius: 15px;
-        padding: 0.5rem 0.4rem; /* Reduced left/right padding from 1rem to 0.4rem */
+        border-radius: 4px;
+        padding: 0.5rem 0.4rem;
         font-weight: 600;
         transition: all 0.3s ease;
         color: white;
         font-size: 0.85rem;
+        white-space: nowrap;
     }
 
     .add-to-cart-btn:hover {
@@ -564,7 +566,7 @@
 
     .qty-controls {
         background: #f8f9fa;
-        border-radius: 15px;
+        border-radius: 4px;
         border: 2px solid #e9ecef;
         display: flex;
         align-items: center;
@@ -601,9 +603,9 @@
     }
 
     .menu-header {
-        background: linear-gradient(135deg, #495057, #343a40);
+        background: #495057;
         color: white;
-        border-radius: 10px;
+        border-radius: 4px;
         margin-bottom: 1.5rem;
         box-shadow: 0 4px 15px rgba(73, 80, 87, 0.3);
         position: relative;
@@ -619,7 +621,7 @@
         bottom: 0;
         background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><pattern id="headerGrain" width="50" height="50" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="white" opacity="0.1"/><circle cx="40" cy="40" r="0.5" fill="white" opacity="0.05"/></pattern></defs><rect width="100" height="100" fill="url(%23headerGrain)"/></svg>');
         pointer-events: none;
-        border-radius: 10px;
+        border-radius: 4px;
     }
 
     .menu-header-content {
@@ -643,6 +645,7 @@
 
     .product-info-section {
         padding: 1rem;
+        overflow: hidden;
     }
 
     .product-title {
@@ -691,7 +694,7 @@
         justify-content: center;
         padding: 0.4rem 0.7rem;  /* Reduced padding for smaller height */
         margin: 0.2rem 0;        /* Reduced margin */
-        border-radius: 18px;     /* Slightly smaller border radius */
+        border-radius: 4px;     /* Slightly smaller border radius */
         font-weight: 600;
         font-size: 0.75rem;      /* Slightly smaller font */
         gap: 0.4rem;             /* Space between icon/text and count */
@@ -703,7 +706,7 @@
         border: 1.5px solid #dc3545;
         color: #dc3545;
         padding: 0.15rem 0.4rem;
-        border-radius: 12px;
+        border-radius: 4px;
         font-size: 0.7rem;
         font-weight: 700;
         min-width: 24px;
@@ -714,13 +717,13 @@
     /* Mobile Cart Button Styling */
     @media (max-width: 768px) {
         .category-tabs .btn-outline-dark {
-            background: linear-gradient(135deg, #28a745, #218838) !important;
+            background: #28a745 !important;
             color: white !important;
             border: 1px solid transparent !important;
             padding: 0.3rem 0.6rem !important; /* Reduced padding for mobile */
             font-size: 0.7rem !important;
             font-weight: 600 !important;
-            border-radius: 15px !important;
+            border-radius: 4px!important;
             box-shadow: 0 1px 4px rgba(40, 167, 69, 0.15) !important;
             transition: all 0.3s ease !important;
         }
@@ -748,7 +751,7 @@
         .category-tabs .btn-outline-dark {
             padding: 0.4rem 0.8rem !important;
             font-size: 0.72rem !important;
-            border-radius: 16px !important;
+            border-radius: 4px!important;
             box-shadow: 0 1px 6px rgba(40, 167, 69, 0.2) !important;
             font-weight: 620 !important;
         }
@@ -790,7 +793,7 @@
         height: 400px;
         border: none;
         box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-        border-radius: 8px;
+        border-radius: 4px;
         overflow: hidden;
         cursor: pointer;
     }
@@ -913,7 +916,7 @@
         
         .modal-content {
             height: 100vh !important;
-            border-radius: 0 !important;
+            border-radius: 0!important;
             border: none !important;
             width: 100% !important;
         }
@@ -1045,38 +1048,50 @@
 <div class="menu-header p-3 text-center">
     <div class="menu-header-content">
         <h2 class="mb-2">
-            <i class="bi bi-menu-button-wide"></i> {{ restaurant_name|default:"Restaurant" }} Menu
+            <i class="bi bi-menu-button-wide"></i> {% blocktranslate with name=restaurant_name|default:"Restaurant" %}{{ name }} Menu{% endblocktranslate %}
         </h2>
-        <p class="mb-3">Table {{ table_number }} &bull; Discover our amazing culinary creations</p>
+        {% if order_type == 'delivery' %}
+        <p class="mb-3"><i class="bi bi-bicycle me-1"></i>{% translate "Delivery" %}{% if delivery_address %} &bull; {{ delivery_address|truncatechars:45 }}{% endif %}</p>
+        {% elif order_type == 'pickup' %}
+        <p class="mb-3"><i class="bi bi-bag-check me-1"></i>{% translate "Pickup order" %} &bull; {% translate "Collect at the restaurant" %}</p>
+        {% else %}
+        <p class="mb-3">{% blocktranslate with n=table_number %}Table {{ n }}{% endblocktranslate %} &bull; {% translate "Discover our amazing culinary creations" %}</p>
+        {% endif %}
         
         <!-- Search Bar -->
         <div class="search-container mb-3" style="position: relative; z-index: 1060;">
             <div class="input-group" style="max-width: 400px; margin: 0 auto;">
-                <span class="input-group-text bg-white" style="border-radius: 25px 0 0 25px; border-right: none;">
+                <span class="input-group-text bg-white" style="border-radius: 4px 0 0 4px; border-right: none;">
                     <i class="bi bi-search text-muted"></i>
                 </span>
                 <input type="text" 
                        class="form-control" 
                        id="menuSearch" 
-                       placeholder="Search for categories or products..."
-                       style="box-shadow: none; border-radius: 0 25px 25px 0; border-left: none;"
+                       placeholder="{% translate 'Search for categories or products...' %}"
+                       style="box-shadow: none; border-radius: 0 4px 4px 0; border-left: none;"
                        autocomplete="off">
                 <button class="btn btn-outline-secondary" type="button" id="clearSearch" style="display: none; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); border: none; background: transparent; z-index: 10;">
                     <i class="bi bi-x"></i>
                 </button>
             </div>
             <!-- Search Results Dropdown -->
-            <div id="searchResultsDropdown" style="display: none; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); width: 420px; max-width: 92vw; background-color: #ffffff; border: 1px solid #e0e0e0; border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,0.35); max-height: 320px; overflow-y: auto; z-index: 9999; margin-top: 10px;">
+            <div id="searchResultsDropdown" style="display: none; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); width: 420px; max-width: 92vw; background-color: #ffffff; border: 1px solid #e0e0e0; border-radius: 4px; box-shadow: 0 10px 40px rgba(0,0,0,0.35); max-height: 320px; overflow-y: auto; z-index: 9999; margin-top: 10px;">
             </div>
         </div>
         
         <div class="d-flex gap-2 justify-content-center flex-wrap">
             <a href="{% url 'orders:view_cart' %}" class="btn btn-light rounded-pill px-3 py-2" id="viewCartBtn">
-                <i class="bi bi-cart3"></i> View Cart (<span id="cartCount">{{ cart_count|default:0 }}</span>)
+                <i class="bi bi-cart3"></i> {% translate "View Cart" %} (<span id="cartCount">{{ cart_count|default:0 }}</span>)
             </a>
+            {% if is_remote_order %}
+            <a href="{% url 'restaurant:browse_restaurants' %}" class="btn btn-outline-light rounded-pill px-3 py-2">
+                <i class="bi bi-arrow-left"></i> {% translate "Change Restaurant" %}
+            </a>
+            {% else %}
             <a href="{% url 'orders:select_table' %}" class="btn btn-outline-light rounded-pill px-3 py-2">
-                <i class="bi bi-arrow-left"></i> Change Table
+                <i class="bi bi-arrow-left"></i> {% translate "Change Table" %}
             </a>
+            {% endif %}
         </div>
     </div>
 </div>
@@ -1117,11 +1132,11 @@
                                         <div class="stats-section">
                                             <div class="stat-item">
                                                 <i class="bi bi-folder-plus"></i>
-                                                {{ category.subcategories.count }} subcategories
+                                                {% blocktranslate count counter=category.subcategories.all|length %}{{ counter }} subcategory{% plural %}{{ counter }} subcategories{% endblocktranslate %}
                                             </div>
                                             <div class="stat-item">
                                                 <i class="bi bi-basket"></i>
-                                                View Menu
+                                                {% translate "View Menu" %}
                                             </div>
                                         </div>
                                     </div>
@@ -1129,7 +1144,7 @@
                                     <!-- Click indicator -->
                                     <div class="click-indicator">
                                         <i class="bi bi-arrow-right-circle"></i>
-                                        Click to explore
+                                        {% translate "Click to explore" %}
                                     </div>
                                 </div>
                             </div>
@@ -1145,8 +1160,8 @@
         <div class="modal-dialog modal-xl modal-fullscreen-md-down">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="categoryModalLabel">Category Menu</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title" id="categoryModalLabel">{% translate "Category Menu" %}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
                 </div>
                 <div class="modal-body">
                     <!-- Subcategory Tabs -->
@@ -1192,17 +1207,17 @@
                                                     </div>
                                                 </div>
                                                 <div class="category-info-badge">
-                                                    <i class="bi bi-basket"></i> {{ subcategory.products.all|length }} items available
+                                                    <i class="bi bi-basket"></i> {% blocktranslate count counter=subcategory.products.all|length %}{{ counter }} item available{% plural %}{{ counter }} items available{% endblocktranslate %}
                                                 </div>
                                             </div>
                                         </div>
 
                                         <!-- Products Grid -->
                                         <div class="products-grid">
-                                            <div class="row g-4">
+                                            <div class="row g-3">
                                                 {% for product in subcategory.products.all %}
                                                     {% if product.is_available %}
-                                                        <div class="col-lg-4 col-md-6">
+                                                        <div class="col-12 col-sm-6 col-xl-4">
                                                             <div class="card product-card h-100">
                                                                 <!-- Product Image -->
                                                                 {% if product.main_category.image %}
@@ -1231,7 +1246,7 @@
                                                                                 <div class="original-price text-decoration-line-through text-muted">{% currency_symbol %}{{ product.price }}</div>
                                                                                 <div class="price-badge promotional-price">{% currency_symbol %}{{ product.get_current_price }}</div>
                                                                                 <div class="happy-hour-badge">
-                                                                                    <i class="fas fa-fire"></i> {{ product.get_active_promotion.discount_percentage|floatformat:0 }}% OFF
+                                                                                    <i class="fas fa-fire"></i> {% blocktranslate with pct=product.get_active_promotion.discount_percentage|floatformat:0 %}{{ pct }}% OFF{% endblocktranslate %}
                                                                                 </div>
                                                                             {% else %}
                                                                                 <div class="price-badge">{% currency_symbol %}{{ product.price }}</div>
@@ -1240,20 +1255,20 @@
                                                                         <div class="product-details text-end">
                                                                             {% if product.preparation_time %}
                                                                                 <div class="prep-time">
-                                                                                    <i class="bi bi-clock"></i> {{ product.preparation_time }} min
+                                                                                    <i class="bi bi-clock"></i> {% blocktranslate with n=product.preparation_time %}{{ n }} min{% endblocktranslate %}
                                                                                 </div>
                                                                             {% endif %}
                                                                             <div class="stock-info">
-                                                                                <i class="bi bi-check-circle"></i> {{ product.available_in_stock }} in stock
+                                                                                <i class="bi bi-check-circle"></i> {% blocktranslate with n=product.available_in_stock %}{{ n }} in stock{% endblocktranslate %}
                                                                             </div>
                                                                         </div>
                                                                     </div>
 
                                                                     <!-- Add to Cart Controls -->
                                                                     {% if product.available_in_stock > 0 %}
-                                                                        <div class="d-flex align-items-center gap-3">
+                                                                        <div class="d-flex flex-column gap-2 w-100">
                                                                             <!-- Quantity Controls -->
-                                                                            <div class="qty-controls">
+                                                                            <div class="qty-controls justify-content-center w-100">
                                                                                 <button class="qty-btn" type="button" data-action="decrease" data-product="{{ product.id }}">
                                                                                     <i class="bi bi-dash"></i>
                                                                                 </button>
@@ -1270,13 +1285,13 @@
                                                                             </div>
 
                                                                             <!-- Add to Cart Button -->
-                                                                            <button class="btn add-to-cart-btn flex-grow-1" data-product="{{ product.id }}">
-                                                                                <i class="bi bi-cart-plus me-2"></i> Add to Cart
+                                                                            <button class="btn add-to-cart-btn w-100" data-product="{{ product.id }}">
+                                                                                <i class="bi bi-cart-plus me-1"></i> {% translate "Add to Cart" %}
                                                                             </button>
                                                                         </div>
                                                                     {% else %}
                                                                         <button class="btn btn-secondary w-100 rounded-pill" disabled>
-                                                                            <i class="bi bi-x-circle"></i> Out of Stock
+                                                                            <i class="bi bi-x-circle"></i> {% translate "Out of Stock" %}
                                                                         </button>
                                                                     {% endif %}
                                                                 </div>
@@ -1293,8 +1308,8 @@
                     {% else %}
                         <div class="text-center py-5">
                             <i class="bi bi-exclamation-triangle display-4 text-warning mb-3"></i>
-                            <h4>No items available in this category</h4>
-                            <p class="text-muted">Please check other categories or contact our staff.</p>
+                            <h4>{% translate "No items available in this category" %}</h4>
+                            <p class="text-muted">{% translate "Please check other categories or contact our staff." %}</p>
                         </div>
                     {% endif %}
                 </div>
@@ -1305,8 +1320,8 @@
     <div class="container">
         <div class="text-center py-5">
             <i class="bi bi-exclamation-triangle display-4 text-warning mb-3"></i>
-            <h4>No Menu Categories Available</h4>
-            <p class="text-muted">Please check back later or contact our staff.</p>
+            <h4>{% translate "No Menu Categories Available" %}</h4>
+            <p class="text-muted">{% translate "Please check back later or contact our staff." %}</p>
         </div>
     </div>
 {% endif %}
@@ -1314,11 +1329,59 @@
 {% endblock %}
 
 {% block extra_js %}
+{% blocktranslate with name="{name}" asvar t_menu_of %}{{ name }} Menu{% endblocktranslate %}{% blocktranslate with pct="{pct}" asvar t_off %}{{ pct }}% OFF{% endblocktranslate %}{% blocktranslate with n="{n}" asvar t_stock %}Stock: {{ n }}{% endblocktranslate %}{% translate "Add to Cart" as t_add_to_cart %}{% translate "No products available in this subcategory." as t_no_products %}{% blocktranslate with name="{name}" asvar t_demo_added %}{{ name }} added to cart! (Demo mode){% endblocktranslate %}{% translate "Error adding item to cart" as t_add_error %}{% translate "View Cart" as t_view_cart %}{% translate "Available" as t_available %}{% blocktranslate with name="{name}" asvar t_items_of %}{{ name }} Items{% endblocktranslate %}{% translate "No items available in this category at the moment." as t_no_items_now %}{% translate "Category" as t_category %}{% blocktranslate with name="{name}" asvar t_in_category %}in {{ name }}{% endblocktranslate %}{% translate "In stock" as t_in_stock %}{% blocktranslate with n="{n}" asvar t_showing_first %}Showing first 10 of {{ n }} results{% endblocktranslate %}{% blocktranslate with query="{query}" asvar t_no_results %}No results found for "{{ query }}"{% endblocktranslate %}{% translate "Try searching for different items" as t_try_other %}{% translate "Other items" as t_other_items %}
 <script>
+// Translated text (Kiswahili or English, chosen by the server). {placeholders} are filled by fmt().
+const T = {
+    menuOf: "{{ t_menu_of|escapejs }}",
+    off: "{{ t_off|escapejs }}",
+    stock: "{{ t_stock|escapejs }}",
+    addToCart: "{{ t_add_to_cart|escapejs }}",
+    noProducts: "{{ t_no_products|escapejs }}",
+    demoAdded: "{{ t_demo_added|escapejs }}",
+    addError: "{{ t_add_error|escapejs }}",
+    viewCart: "{{ t_view_cart|escapejs }}",
+    available: "{{ t_available|escapejs }}",
+    itemsOf: "{{ t_items_of|escapejs }}",
+    noItemsNow: "{{ t_no_items_now|escapejs }}",
+    category: "{{ t_category|escapejs }}",
+    inCategory: "{{ t_in_category|escapejs }}",
+    inStock: "{{ t_in_stock|escapejs }}",
+    showingFirst: "{{ t_showing_first|escapejs }}",
+    noResults: "{{ t_no_results|escapejs }}",
+    tryOther: "{{ t_try_other|escapejs }}"
+};
+function fmt(text, values) {
+    return text.replace(/\{(\w+)\}/g, (match, key) => (key in values ? String(values[key]) : match));
+}
+// HTML escaper for values put into innerHTML (also defined in base.html; repeated here
+// because staff open this page through cashier_base.html).
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+        .replace(/`/g, '&#96;');
+}
 // Currency symbol from server-side context
 const CURRENCY_SYMBOL = '{% currency_symbol %}';
 
 document.addEventListener('DOMContentLoaded', function() {
+
+    // Add-to-cart buttons in the category modal: the product id/name come from data-
+    // attributes (never put data inside an inline onclick, where HTML entities decode
+    // back into JavaScript).
+    const subcategoryContent = document.getElementById('subcategoryTabContent');
+    if (subcategoryContent) {
+        subcategoryContent.addEventListener('click', function(e) {
+            const btn = e.target.closest('.js-add-to-cart');
+            if (!btn || !subcategoryContent.contains(btn)) return;
+            addToCartDemo(btn.dataset.productName, parseInt(btn.dataset.productId, 10) || null);
+        });
+    }
 
     // Handle category card clicks
     document.querySelectorAll('.category-card').forEach(card => {
@@ -1326,7 +1389,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const categoryName = this.getAttribute('data-category-name');
             
             // Update modal title
-            document.getElementById('categoryModalLabel').textContent = categoryName + ' Menu';
+            document.getElementById('categoryModalLabel').textContent = fmt(T.menuOf, { name: categoryName });
 
             // Get containers
             const tabsContainer = document.getElementById('subcategoryTabs');
@@ -1342,7 +1405,7 @@ document.addEventListener('DOMContentLoaded', function() {
             {% if categories %}
             {% for category in categories %}
             {% with subcat_list=category.subcategories.all %}
-            {% if subcat_list %}
+            {% if subcat_list or category.loose_products %}
             categoriesData['{{ category.name|escapejs }}'] = {
                 'id': {{ category.id }},
                 'subcategories': {}
@@ -1357,7 +1420,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     {
                         'id': {{ product.id }},
                         'name': '{{ product.name|escapejs }}',
-                        'description': '{{ product.description|escapejs|truncatechars:100 }}',
+                        'description': '{{ product.description|truncatechars:100|escapejs }}',
                         'price': '{{ product.get_current_price }}',
                         'original_price': '{{ product.price }}',
                         'stock': {{ product.available_in_stock }},
@@ -1371,6 +1434,26 @@ document.addEventListener('DOMContentLoaded', function() {
             {% endif %}
             {% endwith %}
             {% endfor %}
+            {% if category.loose_products %}
+            categoriesData['{{ category.name|escapejs }}'].subcategories['{{ t_other_items|escapejs }}'] = {
+                'id': 0,
+                'products': [
+                    {% for product in category.loose_products %}
+                    {
+                        'id': {{ product.id }},
+                        'name': '{{ product.name|escapejs }}',
+                        'description': '{{ product.description|truncatechars:100|escapejs }}',
+                        'price': '{{ product.get_current_price }}',
+                        'original_price': '{{ product.price }}',
+                        'stock': {{ product.available_in_stock }},
+                        'is_available': {{ product.is_available|yesno:"true,false" }},
+                        'has_promotion': {{ product.has_active_promotion|yesno:"true,false" }},
+                        'discount_percentage': {{ product.get_active_promotion.discount_percentage|default:0 }}
+                    }{% if not forloop.last %},{% endif %}
+                    {% endfor %}
+                ]
+            };
+            {% endif %}
             {% endif %}
             {% endwith %}
             {% endfor %}
@@ -1397,7 +1480,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         tabsHtml += `
                             <li class="nav-item">
                                 <button class="nav-link ${isActive}" data-bs-toggle="tab" data-bs-target="#${tabId}" type="button">
-                                    <i class="bi bi-list-ul me-1"></i>${subName}
+                                    <i class="bi bi-list-ul me-1"></i>${escapeHtml(subName)}
                                 </button>
                             </li>
                         `;
@@ -1414,34 +1497,34 @@ document.addEventListener('DOMContentLoaded', function() {
                                         `<span class="h6 mb-0">${CURRENCY_SYMBOL}${product.original_price}</span>`;
                                     
                                     const discountBadge = product.has_promotion ? 
-                                        `<div class="happy-hour-badge mt-1"><i class="fas fa-fire"></i> ${Math.round(product.discount_percentage)}% OFF</div>` : '';
+                                        `<div class="happy-hour-badge mt-1"><i class="fas fa-fire"></i> ${fmt(T.off, { pct: Math.round(product.discount_percentage) })}</div>` : '';
                                     
                                     productsHtml += `
-                                        <div class="col-md-4 mb-3">
+                                        <div class="col-12 col-sm-6 mb-3">
                                             <div class="card product-search-card" data-product-id="${product.id}">
                                                 <div class="card-body">
-                                                    <h6 class="card-title">${product.name}</h6>
-                                                    <p class="card-text">${product.description}</p>
+                                                    <h6 class="card-title">${escapeHtml(product.name)}</h6>
+                                                    <p class="card-text">${escapeHtml(product.description)}</p>
                                                     <div class="d-flex justify-content-between align-items-center mb-3">
                                                         <div>
                                                             ${priceDisplay}
                                                             ${discountBadge}
                                                         </div>
-                                                        <small class="text-muted">Stock: ${product.stock}</small>
+                                                        <small class="text-muted">${fmt(T.stock, { n: product.stock })}</small>
                                                     </div>
-                                                    <div class="d-flex justify-content-between align-items-center">
-                                                        <div class="quantity-controls d-flex align-items-center">
+                                                    <div class="d-flex flex-column gap-2">
+                                                        <div class="d-flex align-items-center justify-content-center gap-1">
                                                             <button class="btn btn-outline-secondary btn-sm" onclick="changeQty('prod${product.id}', -1)">
                                                                 <i class="bi bi-dash"></i>
                                                             </button>
-                                                            <input type="number" id="qty-prod${product.id}" class="form-control mx-2 text-center" 
+                                                            <input type="number" id="qty-prod${product.id}" class="form-control text-center" 
                                                                    value="1" min="1" max="${product.stock}" style="width: 60px;">
                                                             <button class="btn btn-outline-secondary btn-sm" onclick="changeQty('prod${product.id}', 1)">
                                                                 <i class="bi bi-plus"></i>
                                                             </button>
                                                         </div>
-                                                        <button class="btn btn-primary btn-sm" onclick="addToCartDemo('${product.name}', ${product.id})">
-                                                            <i class="bi bi-cart-plus me-1"></i>Add to Cart
+                                                        <button type="button" class="btn btn-primary btn-sm w-100 js-add-to-cart" style="white-space:nowrap;" data-product-id="${Number(product.id)}" data-product-name="${escapeHtml(product.name)}">
+                                                            <i class="bi bi-cart-plus me-1"></i>${T.addToCart}
                                                         </button>
                                                     </div>
                                                 </div>
@@ -1451,13 +1534,13 @@ document.addEventListener('DOMContentLoaded', function() {
                                 }
                             });
                         } else {
-                            productsHtml = '<div class="col-12"><p class="text-muted">No products available in this subcategory.</p></div>';
+                            productsHtml = `<div class="col-12"><p class="text-muted">${T.noProducts}</p></div>`;
                         }
                         
                         contentHtml += `
                             <div class="tab-pane fade ${showActive}" id="${tabId}">
                                 <div class="p-4">
-                                    <h5>${subName}</h5>
+                                    <h5>${escapeHtml(subName)}</h5>
                                     <div class="row">
                                         ${productsHtml}
                                     </div>
@@ -1506,7 +1589,7 @@ function changeQty(id, change) {
 function addToCartDemo(productName, productId = null) {
     // For demo products without real IDs, just show alert
     if (!productId) {
-        alert(productName + ' added to cart! (Demo mode)');
+        alert(fmt(T.demoAdded, { name: productName }));
         return;
     }
     
@@ -1536,7 +1619,7 @@ function addToCartDemo(productName, productId = null) {
         }
     })
     .catch(error => {
-        showAlert('Error adding item to cart', 'danger');
+        showAlert(T.addError, 'danger');
     });
 }
 
@@ -1568,14 +1651,14 @@ function updateCartCount(count) {
     // Method 2: Fallback - update the entire button if span not found
     const viewCartBtn = document.getElementById('viewCartBtn');
     if (viewCartBtn && !cartCountSpan) {
-        viewCartBtn.innerHTML = `<i class="bi bi-cart3"></i> View Cart (<span id="cartCount">${count}</span>)`;
+        viewCartBtn.innerHTML = `<i class="bi bi-cart3"></i> ${T.viewCart} (<span id="cartCount">${escapeHtml(count)}</span>)`;
     }
     
     // Method 3: Final fallback - search by href
     if (!cartCountSpan && !viewCartBtn) {
         const btnByHref = document.querySelector('a[href*="view_cart"]');
         if (btnByHref) {
-            btnByHref.innerHTML = `<i class="bi bi-cart3"></i> View Cart (${count})`;
+            btnByHref.innerHTML = `<i class="bi bi-cart3"></i> ${T.viewCart} (${escapeHtml(count)})`;
         }
     }
 }
@@ -1604,7 +1687,7 @@ function useHardcodedFallback(categoryName, tabsContainer, contentContainer) {
                                     <p class="card-text">Fresh brewed coffee</p>
                                     <div class="d-flex justify-content-between align-items-center mb-3">
                                         <span class="h6 mb-0">${CURRENCY_SYMBOL}3.99</span>
-                                        <small class="text-muted">Available</small>
+                                        <small class="text-muted">${T.available}</small>
                                     </div>
                                     <div class="d-flex justify-content-between align-items-center">
                                         <div class="quantity-controls d-flex align-items-center">
@@ -1618,7 +1701,7 @@ function useHardcodedFallback(categoryName, tabsContainer, contentContainer) {
                                             </button>
                                         </div>
                                         <button class="btn btn-primary btn-sm" onclick="addToCartDemo('Coffee', 10)">
-                                            <i class="bi bi-cart-plus me-1"></i>Add to Cart
+                                            <i class="bi bi-cart-plus me-1"></i>${T.addToCart}
                                         </button>
                                     </div>
                                 </div>
@@ -1631,7 +1714,7 @@ function useHardcodedFallback(categoryName, tabsContainer, contentContainer) {
                                     <p class="card-text">Rich hot chocolate</p>
                                     <div class="d-flex justify-content-between align-items-center mb-3">
                                         <span class="h6 mb-0">${CURRENCY_SYMBOL}4.99</span>
-                                        <small class="text-muted">Available</small>
+                                        <small class="text-muted">${T.available}</small>
                                     </div>
                                     <div class="d-flex justify-content-between align-items-center">
                                         <div class="quantity-controls d-flex align-items-center">
@@ -1645,7 +1728,7 @@ function useHardcodedFallback(categoryName, tabsContainer, contentContainer) {
                                             </button>
                                         </div>
                                         <button class="btn btn-primary btn-sm" onclick="addToCartDemo('Hot Chocolate', 12)">
-                                            <i class="bi bi-cart-plus me-1"></i>Add to Cart
+                                            <i class="bi bi-cart-plus me-1"></i>${T.addToCart}
                                         </button>
                                     </div>
                                 </div>
@@ -1659,8 +1742,8 @@ function useHardcodedFallback(categoryName, tabsContainer, contentContainer) {
         // Simple fallback for other categories
         contentContainer.innerHTML = `
             <div class="p-4">
-                <h5>${categoryName} Items</h5>
-                <p class="text-muted">No items available in this category at the moment.</p>
+                <h5>${escapeHtml(fmt(T.itemsOf, { name: categoryName }))}</h5>
+                <p class="text-muted">${T.noItemsNow}</p>
             </div>
         `;
     }
@@ -1673,7 +1756,7 @@ function showAlert(message, type) {
     alertDiv.innerHTML = `
         <div class="d-flex align-items-center">
             <i class="bi bi-${type === 'success' ? 'check-circle' : 'exclamation-circle'} me-2"></i>
-            <span>${message}</span>
+            <span>${escapeHtml(message)}</span>
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     `;
@@ -1690,6 +1773,15 @@ document.addEventListener('DOMContentLoaded', function() {
     const searchInput = document.getElementById('menuSearch');
     const clearButton = document.getElementById('clearSearch');
     const searchDropdown = document.getElementById('searchResultsDropdown');
+    
+    function escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
     
     // Build search index from categories data
     let searchIndex = [];
@@ -1724,9 +1816,22 @@ document.addEventListener('DOMContentLoaded', function() {
                     {% endif %}
                 {% endfor %}
             {% endfor %}
+            // Products without a sub-category
+            {% for product in category.loose_products %}
+                    searchIndex.push({
+                        type: 'product',
+                        id: {{ product.id }},
+                        name: '{{ product.name|escapejs }}',
+                        price: '{{ product.price }}',
+                        categoryId: {{ category.id }},
+                        categoryName: '{{ category.name|escapejs }}',
+                        subcategoryName: '{{ t_other_items|escapejs }}',
+                        stock: {{ product.available_in_stock }}
+                    });
+            {% endfor %}
         {% endfor %}
         {% endif %}
-        
+
         console.log('🔍 Search index built:', searchIndex.length, 'items');
     }
     
@@ -1793,32 +1898,32 @@ document.addEventListener('DOMContentLoaded', function() {
                 html += `
                     <div class="search-result-item" onclick="openCategoryFromSearch(${item.id})" style="padding: 14px 16px; cursor: pointer; ${!isLast ? 'border-bottom: 1px solid #eee;' : ''} transition: all 0.2s ease; background: white;" onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='white'">
                         <div style="display: flex; align-items: center; gap: 12px;">
-                            <div style="width: 40px; height: 40px; background: linear-gradient(135deg, #e9ecef, #dee2e6); border-radius: 10px; display: flex; align-items: center; justify-content: center;">
+                            <div style="width: 40px; height: 40px; background: #e9ecef; border-radius: 4px; display: flex; align-items: center; justify-content: center;">
                                 <i class="bi bi-folder-fill" style="font-size: 1.1rem; color: #6c757d;"></i>
                             </div>
                             <div>
-                                <div style="font-weight: 600; color: #212529; font-size: 0.95rem;">${item.name}</div>
-                                <small style="color: #6c757d; font-size: 0.8rem;">Category</small>
+                                <div style="font-weight: 600; color: #212529; font-size: 0.95rem;">${escapeHtml(item.name)}</div>
+                                <small style="color: #6c757d; font-size: 0.8rem;">${T.category}</small>
                             </div>
                         </div>
                     </div>
                 `;
             } else if (item.type === 'product') {
                 html += `
-                    <div class="search-result-item" onclick="openProductFromSearch(${item.id}, '${item.name.replace(/'/g, "\\'")}', ${item.categoryId}, '${item.subcategoryName.replace(/'/g, "\\'")}')" style="padding: 14px 16px; cursor: pointer; ${!isLast ? 'border-bottom: 1px solid #eee;' : ''} transition: all 0.2s ease; background: white;" onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='white'">
+                    <div class="search-result-item" data-product-id="${item.id}" data-product-name="${escapeHtml(item.name)}" data-category-id="${item.categoryId}" data-subcategory-name="${escapeHtml(item.subcategoryName)}" onclick="openProductFromSearch(this.dataset.productId, this.dataset.productName, this.dataset.categoryId, this.dataset.subcategoryName)" style="padding: 14px 16px; cursor: pointer; ${!isLast ? 'border-bottom: 1px solid #eee;' : ''} transition: all 0.2s ease; background: white;" onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='white'">
                         <div style="display: flex; align-items: center; justify-content: space-between;">
                             <div style="display: flex; align-items: center; gap: 12px;">
-                                <div style="width: 40px; height: 40px; background: linear-gradient(135deg, #e3f2fd, #bbdefb); border-radius: 10px; display: flex; align-items: center; justify-content: center;">
+                                <div style="width: 40px; height: 40px; background: #e3f2fd; border-radius: 4px; display: flex; align-items: center; justify-content: center;">
                                     <i class="bi bi-basket-fill" style="font-size: 1.1rem; color: #1976d2;"></i>
                                 </div>
                                 <div>
-                                    <div style="font-weight: 600; color: #212529; font-size: 0.95rem;">${item.name}</div>
-                                    <small style="color: #6c757d; font-size: 0.8rem;">in ${item.categoryName}</small>
+                                    <div style="font-weight: 600; color: #212529; font-size: 0.95rem;">${escapeHtml(item.name)}</div>
+                                    <small style="color: #6c757d; font-size: 0.8rem;">${fmt(T.inCategory, { name: escapeHtml(item.categoryName) })}</small>
                                 </div>
                             </div>
                             <div style="text-align: right; min-width: 70px;">
-                                <div style="font-weight: 700; color: #1976d2; font-size: 1rem;">£${item.price}</div>
-                                <small style="color: #2e7d32; font-size: 0.75rem; font-weight: 500;">✓ In stock</small>
+                                <div style="font-weight: 700; color: #1976d2; font-size: 1rem;">${CURRENCY_SYMBOL}${item.price}</div>
+                                <small style="color: #2e7d32; font-size: 0.75rem; font-weight: 500;">✓ ${T.inStock}</small>
                             </div>
                         </div>
                     </div>
@@ -1827,7 +1932,7 @@ document.addEventListener('DOMContentLoaded', function() {
         });
         
         if (results.length > 10) {
-            html += `<div style="padding: 12px 16px; text-align: center; color: #6c757d; font-size: 0.85rem; background: #f8f9fa; border-top: 1px solid #eee;">Showing first 10 of ${results.length} results</div>`;
+            html += `<div style="padding: 12px 16px; text-align: center; color: #6c757d; font-size: 0.85rem; background: #f8f9fa; border-top: 1px solid #eee;">${fmt(T.showingFirst, { n: results.length })}</div>`;
         }
         
         html += '</div>';
@@ -1839,8 +1944,8 @@ document.addEventListener('DOMContentLoaded', function() {
         searchDropdown.innerHTML = `
             <div style="padding: 30px; text-align: center; color: #6c757d; background: white;">
                 <i class="bi bi-search" style="font-size: 2rem; opacity: 0.5;"></i>
-                <p class="mt-2 mb-0">No results found for "${query}"</p>
-                <small>Try searching for different items</small>
+                <p class="mt-2 mb-0">${fmt(T.noResults, { query: escapeHtml(query) })}</p>
+                <small>${T.tryOther}</small>
             </div>
         `;
         searchDropdown.style.display = 'block';

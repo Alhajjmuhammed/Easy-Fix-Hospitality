@@ -48,12 +48,52 @@ def validate_session_restaurant_id(session):
             role__name__in=['owner', 'main_owner', 'branch_owner'],
             is_active=True
         )
-        return restaurant
     except User.DoesNotExist:
         logger.warning(f"Restaurant owner not found for id: {restaurant_id}")
         if 'selected_restaurant_id' in session:
             del session['selected_restaurant_id']
         return None
+
+    # Customers may only use a restaurant that is open right now: not deactivated,
+    # and its (main) subscription not expired or blocked. Same rule as the mobile API.
+    if not restaurant_open_for_customers(restaurant):
+        logger.info(f"Restaurant {restaurant_id} in session is not open for customers")
+        if 'selected_restaurant_id' in session:
+            del session['selected_restaurant_id']
+        return None
+    return restaurant
+
+
+def restaurant_open_for_customers(owner):
+    """
+    True if customers may order from this owner account's restaurant right now
+    (Restaurant.open_owner(): restaurant active, owner active, subscription not
+    expired/blocked). Legacy owners without a Restaurant row: subscription check only.
+    """
+    from restaurant.models_restaurant import Restaurant
+    from accounts.models import RestaurantSubscription
+    restaurant_obj = Restaurant.for_owner(owner)
+    if restaurant_obj is not None:
+        return restaurant_obj.open_owner() is not None
+    sub = RestaurantSubscription.objects.filter(restaurant_owner=owner).first()
+    return not (sub is not None and not sub.is_active)
+
+
+# Session keys that belong to one restaurant: the cart and anything tied to it.
+RESTAURANT_BOUND_SESSION_KEYS = ('cart', 'selected_table', 'selected_table_id',
+                                 'add_to_order_id', 'order_mode')
+
+
+def set_session_restaurant(session, owner_id):
+    """
+    Select the restaurant (owner account id) for this session. Switching to a DIFFERENT
+    restaurant empties the cart and table, so items from two restaurants never mix.
+    """
+    previous = session.get('selected_restaurant_id')
+    if previous is not None and str(previous) != str(owner_id):
+        for key in RESTAURANT_BOUND_SESSION_KEYS:
+            session.pop(key, None)
+    session['selected_restaurant_id'] = owner_id
 
 
 def validate_session_table(session, restaurant=None):
@@ -80,11 +120,16 @@ def validate_session_table(session, restaurant=None):
     if table_id:
         try:
             table_id = int(table_id)
-            query = {'id': table_id, 'tbl_no': table_number}
             if restaurant:
-                query['owner'] = restaurant
-            
-            TableInfo.objects.get(**query)
+                from django.db.models import Q as _Q
+                _tq = (
+                    _Q(owner=restaurant) |
+                    _Q(restaurant__main_owner=restaurant) |
+                    _Q(restaurant__branch_owner=restaurant)
+                )
+                TableInfo.objects.filter(_tq, id=table_id, tbl_no=table_number).distinct().get()
+            else:
+                TableInfo.objects.get(id=table_id, tbl_no=table_number)
         except (ValueError, TypeError, TableInfo.DoesNotExist):
             logger.warning(f"Table validation failed: {table_number} (id: {table_id})")
             _clear_table_session(session)
@@ -195,14 +240,42 @@ def sanitize_text(text, max_length=None, strip_html=True):
     return text.strip()
 
 
+def sanitize_plain_text(text, max_length=None, single_line=False):
+    """
+    Plain text for storage (names, role names, short descriptions): no HTML at all,
+    but nothing readable is mangled.
+    Strips HTML tags like sanitize_text, then undoes bleach's entity-escaping
+    ("Tom & Jerry" stays as typed, not "Tom &amp; Jerry") and drops any leftover
+    '<' / '>'. Apostrophes, quotes, hyphens and accented letters ("O'Brien", "José",
+    "Ñúñez") are kept. single_line=True also folds tabs/newlines into single spaces.
+    Templates still auto-escape the result when it is shown.
+    """
+    import html as _html
+    text = sanitize_text(text, strip_html=True)
+    text = _html.unescape(text).replace('<', '').replace('>', '')
+    if single_line:
+        text = ' '.join(text.split())
+    else:
+        text = text.strip()
+    if max_length and len(text) > max_length:
+        text = text[:max_length].rstrip()
+    return text
+
+
+def sanitize_name(text, max_length=150):
+    """Sanitize a person's (or role's) name: sanitize_plain_text on a single line."""
+    return sanitize_plain_text(text, max_length=max_length, single_line=True)
+
+
 def sanitize_special_instructions(text):
-    """Sanitize order special instructions"""
-    return sanitize_text(text, max_length=500, strip_html=True)
+    """Sanitize order special instructions: no HTML, but "&" stays "&" (it is printed on the
+    kitchen ticket and shown in the app, which do not decode "&amp;")."""
+    return sanitize_plain_text(text, max_length=500)
 
 
 def sanitize_notes(text):
-    """Sanitize general notes fields"""
-    return sanitize_text(text, max_length=1000, strip_html=True)
+    """Sanitize general notes fields (payment notes / reference numbers): same rule."""
+    return sanitize_plain_text(text, max_length=1000)
 
 
 # ============================================================================
@@ -238,29 +311,42 @@ def require_restaurant_context(view_func):
         # Validate restaurant from session
         restaurant = validate_session_restaurant_id(request.session)
         if not restaurant:
+            if request.user.is_authenticated:
+                # Authenticated customer with no restaurant session — redirect home silently
+                return redirect('restaurant:home')
+            # Unauthenticated user — redirect to login
             messages.warning(request, 'Please scan a restaurant QR code to start ordering.')
             return redirect('accounts:login')
-        
+
         return view_func(request, *args, **kwargs)
-    
+
     return wrapper
 
 
 def require_table_selection(view_func):
     """
     Decorator that ensures a valid table is selected in session.
+    Skipped for delivery/pickup remote orders (no table needed).
     """
     @wraps(view_func)
     def wrapper(request, *args, **kwargs):
+        # Remote orders (delivery/pickup) don't need a table
+        order_type = request.session.get('order_type', 'dine-in')
+        if order_type in ('delivery', 'pickup'):
+            return view_func(request, *args, **kwargs)
+
         restaurant = validate_session_restaurant_id(request.session)
         table_number, table_id = validate_session_table(request.session, restaurant)
-        
+
         if not table_number:
-            messages.warning(request, 'Please select your table number first.')
+            if not restaurant:
+                # No restaurant context either — go home silently
+                return redirect('restaurant:home')
+            # Have restaurant but no table — send to table selection (no warning)
             return redirect('orders:select_table')
-        
+
         return view_func(request, *args, **kwargs)
-    
+
     return wrapper
 
 
@@ -349,7 +435,7 @@ def get_client_ip(request):
     """Get client IP address from request, handling proxies"""
     x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
     if x_forwarded_for:
-        ip = x_forwarded_for.split(',')[0].strip()
+        ip = x_forwarded_for.split(',')[-1].strip()
     else:
         ip = request.META.get('HTTP_X_REAL_IP')
         if not ip:

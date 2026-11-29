@@ -1,7 +1,7 @@
 from django.db import models
 from django.contrib.auth import get_user_model
 from django.utils import timezone
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from orders.models import Order, OrderItem
 from restaurant.models import Product
 
@@ -35,9 +35,9 @@ class FoodWasteLog(models.Model):
         ('returned_supplier', 'Returned to Supplier'),
     ]
     
-    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='waste_logs', null=True, blank=True)
-    order_item = models.ForeignKey(OrderItem, on_delete=models.CASCADE, related_name='waste_logs', null=True, blank=True)
-    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='waste_logs')
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name='waste_logs', null=True, blank=True)
+    order_item = models.ForeignKey(OrderItem, on_delete=models.SET_NULL, related_name='waste_logs', null=True, blank=True)
+    product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, blank=True, related_name='waste_logs')
     quantity_wasted = models.IntegerField()
     
     # Cost breakdown
@@ -52,37 +52,51 @@ class FoodWasteLog(models.Model):
     notes = models.TextField(blank=True)
     
     # Tracking
-    recorded_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='waste_records')
+    recorded_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='waste_records')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
     # Restaurant relationship
     @property
     def owner(self):
-        if self.order:
-            return self.order.table_info.owner
-        return self.product.owner
+        if self.order and self.order.table_info:
+            ti = self.order.table_info
+            if ti.owner:
+                return ti.owner
+            if ti.restaurant:
+                return ti.restaurant.main_owner or ti.restaurant.branch_owner
+        if self.product:
+            return self.product.owner
+        return None
     
+    # Share of the menu price used when a product has no cost settings of its own
+    DEFAULT_INGREDIENT_PCT = 30
+    DEFAULT_LABOR_PCT = 25
+    DEFAULT_OVERHEAD_PCT = 15
+
     def calculate_costs(self):
         """Calculate costs based on product cost settings or default percentages"""
+        cent = Decimal('0.01')
+        if not self.product:
+            self.total_cost = self.ingredient_cost + self.labor_cost + self.overhead_cost
+            return
         try:
-            # Try to get product-specific cost settings
             cost_settings = self.product.cost_settings
             self.ingredient_cost = cost_settings.ingredient_cost_per_unit * self.quantity_wasted
             self.labor_cost = cost_settings.labor_cost_per_unit * self.quantity_wasted
             self.overhead_cost = cost_settings.overhead_cost_per_unit * self.quantity_wasted
         except ProductCostSettings.DoesNotExist:
-            # Fall back to percentage-based calculation
             base_price = self.product.price
-            # Default percentages if no cost settings exist
-            ingredient_pct = Decimal('30.0')  # 30%
-            labor_pct = Decimal('25.0')       # 25%
-            overhead_pct = Decimal('15.0')    # 15%
-            
+            ingredient_pct = Decimal(self.DEFAULT_INGREDIENT_PCT)
+            labor_pct = Decimal(self.DEFAULT_LABOR_PCT)
+            overhead_pct = Decimal(self.DEFAULT_OVERHEAD_PCT)
             self.ingredient_cost = (base_price * ingredient_pct / 100) * self.quantity_wasted
             self.labor_cost = (base_price * labor_pct / 100) * self.quantity_wasted
             self.overhead_cost = (base_price * overhead_pct / 100) * self.quantity_wasted
-        
+        # Round each part to the cent as it is stored, and make the total their exact sum
+        self.ingredient_cost = Decimal(self.ingredient_cost).quantize(cent, ROUND_HALF_UP)
+        self.labor_cost = Decimal(self.labor_cost).quantize(cent, ROUND_HALF_UP)
+        self.overhead_cost = Decimal(self.overhead_cost).quantize(cent, ROUND_HALF_UP)
         self.total_cost = self.ingredient_cost + self.labor_cost + self.overhead_cost
     
     def save(self, *args, **kwargs):
@@ -100,13 +114,14 @@ class FoodWasteLog(models.Model):
         ]
     
     def __str__(self):
-        return f"Waste: {self.quantity_wasted}x {self.product.name} - ${self.total_cost} ({self.get_waste_reason_display()})"
+        product_name = self.product.name if self.product else '[deleted product]'
+        return f"Waste: {self.quantity_wasted}x {product_name} - ${self.total_cost} ({self.get_waste_reason_display()})"
 
 
 class OrderCostBreakdown(models.Model):
     """Track detailed cost breakdown for each order"""
     
-    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name='cost_breakdown')
+    order = models.OneToOneField(Order, on_delete=models.PROTECT, related_name='cost_breakdown')
     
     # Revenue
     menu_price = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
@@ -144,8 +159,10 @@ class OrderCostBreakdown(models.Model):
     
     @property
     def owner(self):
-        return self.order.table_info.owner
-    
+        if self.order and self.order.table_info:
+            return self.order.table_info.owner
+        return None
+
     def __str__(self):
         return f"Cost Breakdown: {self.order.order_number} - Profit: ${self.gross_profit} ({self.profit_margin_percentage}%)"
 
@@ -160,7 +177,7 @@ class WasteReportSummary(models.Model):
         ('yearly', 'Yearly'),
     ]
     
-    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='waste_summaries')
+    owner = models.ForeignKey(User, on_delete=models.PROTECT, related_name='waste_summaries')
     period_type = models.CharField(max_length=20, choices=PERIOD_TYPE_CHOICES)
     period_start = models.DateField()
     period_end = models.DateField()
@@ -170,13 +187,31 @@ class WasteReportSummary(models.Model):
     total_waste_cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     total_revenue_lost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     
-    # Breakdown by reason
+    # Breakdown by reason — all 13 FoodWasteLog.WASTE_REASON_CHOICES are tracked
     customer_refused_count = models.IntegerField(default=0)
     customer_refused_cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     kitchen_error_count = models.IntegerField(default=0)
     kitchen_error_cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     quality_issue_count = models.IntegerField(default=0)
     quality_issue_cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    wrong_order_count = models.IntegerField(default=0)
+    wrong_order_cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    overcooking_count = models.IntegerField(default=0)
+    overcooking_cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    undercooking_count = models.IntegerField(default=0)
+    undercooking_cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    contamination_count = models.IntegerField(default=0)
+    contamination_cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    equipment_failure_count = models.IntegerField(default=0)
+    equipment_failure_cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    ingredient_expired_count = models.IntegerField(default=0)
+    ingredient_expired_cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    staff_error_count = models.IntegerField(default=0)
+    staff_error_cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    customer_complaint_count = models.IntegerField(default=0)
+    customer_complaint_cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    customer_left_count = models.IntegerField(default=0)
+    customer_left_cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     other_waste_count = models.IntegerField(default=0)
     other_waste_cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     
@@ -194,7 +229,7 @@ class WasteReportSummary(models.Model):
 class ProductCostSettings(models.Model):
     """Store cost settings for products to calculate waste costs"""
     
-    product = models.OneToOneField(Product, on_delete=models.CASCADE, related_name='cost_settings')
+    product = models.OneToOneField(Product, on_delete=models.SET_NULL, null=True, blank=True, related_name='cost_settings')
     
     # Cost per unit
     ingredient_cost_per_unit = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
@@ -218,7 +253,8 @@ class ProductCostSettings(models.Model):
     
     @property
     def owner(self):
-        return self.product.owner
-    
+        return self.product.owner if self.product else None
+
     def __str__(self):
-        return f"Cost Settings: {self.product.name} - ${self.total_cost_per_unit}/unit"
+        product_name = self.product.name if self.product else '[deleted product]'
+        return f"Cost Settings: {product_name} - ${self.total_cost_per_unit}/unit"

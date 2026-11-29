@@ -1,5 +1,6 @@
+{% load i18n %}
 <!DOCTYPE html>
-<html lang="en">
+{% get_current_language as LANGUAGE_CODE %}<html lang="{{ LANGUAGE_CODE }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -217,51 +218,58 @@
             font-weight: bold;
             margin-top: 5px;
         }
+    
+        /* Black only on the ticket itself (the buttons above it are never printed) */
+        .bot-container, .bot-container * { color: #000 !important; }
+        .bot-container * { background: transparent !important; box-shadow: none !important; }
     </style>
 </head>
 <body>
     <div class="print-buttons no-print">
         <button class="print-btn" onclick="window.print()">
-            🖨️ Print BOT
+            🖨️ {% translate "Print" %} BOT
         </button>
         <button class="print-btn back-btn" onclick="window.location.href='{% url 'orders:bar_dashboard' %}'">
-            ← Back to Bar Dashboard
+            ← {% translate "Back to Bar Dashboard" %}
         </button>
     </div>
 
     <div class="bot-container">
+            {% if is_reprint %}<div style="border:2px dashed #000;text-align:center;font-weight:bold;padding:4px;margin:0 0 6px;">*** {% translate "REPRINT - COPY" %} ***<br>{% if reprint_unsure %}{% translate "Original may not have printed - check before preparing" %}{% else %}{% translate "Already sent - do not prepare again" %}{% endif %}</div>{% endif %}
+            {% if sent_to_printer %}<div class="no-print" style="background:#fff;color:#000;text-align:center;font-weight:normal;padding:6px;margin:0 0 6px;border:1px solid #000;">{% if is_reprint %}{% translate "Copy sent to the station printer. Nothing else to do." %}{% else %}{% translate "Sent to the station printer. Nothing else to do." %}{% endif %}</div>{% endif %}
+            {% if send_attempted and not sent_to_printer %}<div class="no-print" style="background:#fff;color:#000;text-align:center;font-weight:normal;padding:6px;margin:0 0 6px;border:1px solid #000;">{% if print_client_missing %}{% translate "The Print Client is not running, so this computer's print window opened. Start the Print Client to print straight to the printer." %}{% else %}{% translate "Could not send to the printer. Press Print to print from this computer." %}{% endif %}</div>{% endif %}
         <!-- Header -->
         <div class="bot-header">
-            <div class="bot-title">BAR ORDER TICKET</div>
+            <div class="bot-title">{% translate "BAR ORDER TICKET" %}</div>
             <div class="restaurant-name">{{ restaurant_name|upper }}</div>
-            <span class="station-badge">BAR STATION</span>
+            <span class="station-badge">{% translate "BAR STATION" %}</span>
         </div>
 
         <!-- Order Information -->
         <div class="bot-info">
             <div class="bot-info-row">
-                <span class="bot-info-label">Order #:</span>
+                <span class="bot-info-label">{% translate "Order #:" %}</span>
                 <span>{{ order.order_number }}</span>
             </div>
             <div class="bot-info-row">
-                <span class="bot-info-label">Table:</span>
-                <span>{{ order.table_info.table_number }}</span>
+                <span class="bot-info-label">{% translate "Table:" %}</span>
+                <span>{% if order.table_info %}{{ order.table_info.tbl_no }}{% else %}{{ order.get_order_type_display }}{% endif %}</span>
             </div>
             <div class="bot-info-row">
-                <span class="bot-info-label">Customer:</span>
+                <span class="bot-info-label">{% translate "Customer:" %}</span>
                 <span>{{ order.ordered_by.get_full_name|default:order.ordered_by.username }}</span>
             </div>
             <div class="bot-info-row">
-                <span class="bot-info-label">Status:</span>
+                <span class="bot-info-label">{% translate "Status:" %}</span>
                 <span>{{ order.get_status_display|upper }}</span>
             </div>
             <div class="bot-info-row">
-                <span class="bot-info-label">Order Time:</span>
+                <span class="bot-info-label">{% translate "Order Time:" %}</span>
                 <span>{{ order.created_at|date:"d/m/Y H:i" }}</span>
             </div>
             {% if order.confirmed_by %}
             <div class="bot-info-row">
-                <span class="bot-info-label">Confirmed By:</span>
+                <span class="bot-info-label">{% translate "Confirmed By:" %}</span>
                 <span>{{ order.confirmed_by.get_full_name|default:order.confirmed_by.username }}</span>
             </div>
             {% endif %}
@@ -271,7 +279,7 @@
 
         <!-- Bar Items -->
         <div class="bot-items">
-            <div class="bot-items-title">BAR ITEMS</div>
+            <div class="bot-items-title">{% translate "BAR ITEMS" %}</div>
             {% for item in order.order_items.all %}
                 {% if item.product.station == 'bar' %}
                     <div class="bot-item">
@@ -288,11 +296,11 @@
             {% endfor %}
         </div>
 
-        {% if order.special_instructions %}
+        {% if order.display_instructions %}
         <div class="bot-divider"></div>
         <div class="special-instructions">
-            <div class="special-instructions-title">⚠️ SPECIAL INSTRUCTIONS</div>
-            {{ order.special_instructions }}
+            <div class="special-instructions-title">⚠️ {% translate "SPECIAL INSTRUCTIONS" %}</div>
+            {{ order.display_instructions }}
         </div>
         {% endif %}
 
@@ -300,10 +308,10 @@
 
         <!-- Footer -->
         <div class="bot-footer">
-            <div>BAR STATION - PRIORITY ORDER</div>
-            <div class="bot-time">Printed: {{ now|date:"d/m/Y H:i:s" }}</div>
+            <div>{% translate "BAR STATION - PRIORITY ORDER" %}</div>
+            <div class="bot-time">{% blocktranslate with time=now|date:"d/m/Y H:i:s" %}Printed: {{ time }}{% endblocktranslate %}</div>
             <div style="margin-top: 10px; font-size: 10px;">
-                Thank you for your service! 🍹
+                {% translate "Thank you for your service!" %} 🍹
             </div>
         </div>
     </div>
@@ -312,7 +320,7 @@
         // Auto-print on load when triggered from order confirmation
         window.addEventListener('load', function() {
             setTimeout(function() {
-                window.print();
+                {% if auto_browser_print %}window.print();{% endif %}
             }, 500);
         });
         

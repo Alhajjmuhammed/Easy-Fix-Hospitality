@@ -7,14 +7,18 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.http import JsonResponse
-from django.db.models import Sum, Count, Q
+from django.db.models import Sum, Count, Q, Subquery, OuterRef, Value
 from django.utils import timezone
 from datetime import timedelta
 from django.core.paginator import Paginator
+from django.core.exceptions import ValidationError
 from accounts.models import User
 from restaurant.models_restaurant import Restaurant
 from restaurant.models import Product, MainCategory, SubCategory, TableInfo
 from orders.models import Order, OrderItem
+from .restaurant_utils import (get_restaurant_context, restaurant_orders_q, restaurant_tables_products_q,
+                               NON_REVENUE_STATUSES)
+from restaurant_system.db_utils import managed_owner_ids
 
 
 @login_required
@@ -38,12 +42,18 @@ def main_owner_dashboard(request):
     base_restaurants = Restaurant.objects.filter(main_owner=request.user)
     
     if selected_restaurant_id and not view_all_restaurants:
-        # Viewing a specific restaurant
+        # Viewing a specific restaurant — resolved like every other admin-panel page
+        # (session stores the owner USER id; see get_restaurant_context).
         try:
-            current_restaurant = base_restaurants.get(id=selected_restaurant_id)
+            current_restaurant = get_restaurant_context(
+                request.user, selected_restaurant_id, request)['current_restaurant']
+            if current_restaurant and current_restaurant.main_owner_id != request.user.id:
+                current_restaurant = None
+            if not current_restaurant:
+                raise Restaurant.DoesNotExist
             restaurants = [current_restaurant]  # Only show selected restaurant
-        except Restaurant.DoesNotExist:
-            # Invalid restaurant, clear session and show all
+        except (User.DoesNotExist, Restaurant.DoesNotExist):
+            # Invalid session value, clear it and show all
             if 'selected_restaurant_id' in request.session:
                 del request.session['selected_restaurant_id']
             restaurants = base_restaurants.order_by('-is_main_restaurant', 'name')
@@ -54,63 +64,67 @@ def main_owner_dashboard(request):
     # Get main restaurant for context
     main_restaurant = base_restaurants.filter(is_main_restaurant=True).first()
     
+    # Build per-restaurant stats using DB-level annotations — avoids 6 queries per restaurant
+    from django.db.models import Case, When, DecimalField
+    from django.utils.timezone import localtime
+    today = localtime(timezone.now()).date()
+
+    # Annotate directly on the restaurants queryset
+    restaurant_ids = [r.id for r in restaurants]
+    # Distinct counts are safe in one multi-join query; SUMs are not (each order would be
+    # repeated once per joined product/staff row), so order figures are computed below
+    # with one separate aggregate per restaurant.
+    annotated = Restaurant.objects.filter(id__in=restaurant_ids).annotate(
+        tables_count=Count('tables', distinct=True),
+        products_count=Count('main_categories__products', distinct=True),
+        staff_count=Count('branch_owner__owned_users', distinct=True),
+    ).in_bulk()  # dict keyed by pk for O(1) lookup
+
+    order_stats = {}
+    for restaurant in restaurants:
+        # Dine-in + this restaurant's pickup/delivery orders; revenue excludes
+        # cancelled/refused/wasted orders.
+        order_stats[restaurant.id] = Order.objects.filter(restaurant_orders_q(restaurant)).aggregate(
+            orders_count=Count('id'),
+            today_revenue=Sum('total_amount', filter=Q(created_at__date=today) & ~Q(status__in=NON_REVENUE_STATUSES) & ~Q(payment_status='staff_meal')),
+            pending_orders=Count('id', filter=Q(status='pending')),
+        )
+
     # Aggregate statistics
     total_orders = 0
     total_revenue = 0
-    active_branches = 0  # Will count active restaurants
+    active_branches = 0
     total_staff = 0
-    
+
     branch_stats = []
-    
+
     for restaurant in restaurants:
-        # Orders for this restaurant
-        restaurant_orders = Order.objects.filter(
-            Q(table_info__restaurant=restaurant) |
-            Q(table_info__owner=restaurant.branch_owner)
-        )
-        
-        orders_count = restaurant_orders.count()
-        
-        # Revenue calculation
-        today = timezone.now().date()
-        today_revenue = restaurant_orders.filter(
-            created_at__date=today
-        ).aggregate(total=Sum('total_amount'))['total'] or 0
-        
-        # Staff count
-        staff_count = User.objects.filter(owner=restaurant.branch_owner).count()
-        
-        # Tables count
-        tables_count = TableInfo.objects.filter(
-            Q(restaurant=restaurant) | Q(owner=restaurant.branch_owner)
-        ).count()
-        
-        # Products count
-        products_count = Product.objects.filter(
-            Q(main_category__restaurant=restaurant) |
-            Q(main_category__owner=restaurant.branch_owner)
-        ).count()
-        
-        # Pending orders
-        pending_orders = restaurant_orders.filter(status='pending').count()
-        
+        ann = annotated.get(restaurant.id, restaurant)
+        _os = order_stats.get(restaurant.id, {})
+        orders_count   = _os.get('orders_count')   or 0
+        today_rev      = _os.get('today_revenue')  or 0
+        staff_count    = getattr(ann, 'staff_count', 0)    or 0
+        tables_count   = getattr(ann, 'tables_count', 0)   or 0
+        products_count = getattr(ann, 'products_count', 0) or 0
+        pending_count  = _os.get('pending_orders') or 0
+
         branch_stat = {
             'restaurant': restaurant,
             'orders_count': orders_count,
-            'today_revenue': today_revenue,
+            'today_revenue': today_rev,
             'staff_count': staff_count,
             'tables_count': tables_count,
             'products_count': products_count,
-            'pending_orders': pending_orders,
-            'is_active': restaurant.is_active,  # Use actual database field
+            'pending_orders': pending_count,
+            'is_active': restaurant.is_active,
         }
         branch_stats.append(branch_stat)
-        
+
         # Add to totals
-        total_orders += orders_count
-        total_revenue += today_revenue
-        total_staff += staff_count
-        if restaurant.is_active:  # Count active restaurants based on database field
+        total_orders  += orders_count
+        total_revenue += today_rev
+        total_staff   += staff_count
+        if restaurant.is_active:
             active_branches += 1
     
     context = {
@@ -125,8 +139,10 @@ def main_owner_dashboard(request):
         'current_restaurant': current_restaurant,
         'view_all_restaurants': view_all_restaurants,
         'selected_restaurant_id': selected_restaurant_id,
+        'can_manage_branches': True,  # main owners always can manage branches
+        'can_switch_restaurants': True,
     }
-    
+
     return render(request, 'admin_panel/main_owner_dashboard.html', context)
 
 
@@ -142,58 +158,66 @@ def branch_reports(request):
         messages.error(request, 'Branch reports require a PRO subscription. Please upgrade your plan.')
         return redirect('admin_panel:admin_dashboard')
     
-    restaurants = Restaurant.objects.filter(main_owner=request.user).order_by('name')
+    restaurants = Restaurant.objects.filter(main_owner=request.user).select_related('branch_owner').order_by('name')
     
     # Date range filters
     date_from = request.GET.get('date_from')
     date_to = request.GET.get('date_to')
     selected_restaurant = request.GET.get('restaurant')
     
-    # Build query
-    query = Q()
+    # Build query: each restaurant's own orders (restaurant_orders_q), so a branch the main
+    # owner runs himself, or owner-only legacy tables, are never counted under two restaurants.
     restaurant_filter = restaurants
-    
     if selected_restaurant and selected_restaurant != 'all':
         try:
-            selected_rest = restaurants.get(id=selected_restaurant)
-            query = Q(table_info__restaurant=selected_rest) | Q(table_info__owner=selected_rest.branch_owner)
+            restaurants.get(id=selected_restaurant)
             restaurant_filter = restaurants.filter(id=selected_restaurant)
-        except Restaurant.DoesNotExist:
+        except (Restaurant.DoesNotExist, ValueError, ValidationError):
             pass
+    query = Q()
+    for restaurant in restaurant_filter:
+        query |= restaurant_orders_q(restaurant)
+
+    if not query:
+        orders = Order.objects.none()
     else:
-        # All restaurants
-        for restaurant in restaurants:
-            restaurant_query = Q(table_info__restaurant=restaurant) | Q(table_info__owner=restaurant.branch_owner)
-            if query:
-                query |= restaurant_query
-            else:
-                query = restaurant_query
-    
-    orders = Order.objects.filter(query)
-    
+        orders = Order.objects.filter(query)
+
     # Apply date filters
     if date_from:
-        orders = orders.filter(created_at__gte=date_from)
+        try:
+            orders = orders.filter(created_at__date__gte=date_from)
+        except (ValueError, TypeError, ValidationError):
+            pass
     if date_to:
-        orders = orders.filter(created_at__lte=date_to)
+        try:
+            # __date: a bare date would mean midnight and exclude the whole last day
+            orders = orders.filter(created_at__date__lte=date_to)
+        except (ValueError, TypeError, ValidationError):
+            pass
     
-    # Calculate metrics
-    total_orders = orders.count()
-    total_revenue = orders.aggregate(total=Sum('total_amount'))['total'] or 0
+    # Calculate metrics — sales only (cancelled / not-sold orders are not revenue)
+    sold = orders.exclude(status__in=NON_REVENUE_STATUSES).exclude(payment_status='staff_meal')
+    total_orders = sold.count()
+    total_revenue = sold.aggregate(total=Sum('total_amount'))['total'] or 0
     average_order = total_revenue / total_orders if total_orders > 0 else 0
-    
-    # Orders by status
-    status_breakdown = orders.values('status').annotate(count=Count('id'))
-    
-    # Revenue by restaurant
+
+    # Orders by status (every status, cancelled included, so the owner sees them)
+    status_breakdown = orders.order_by().values('status').annotate(count=Count('id'))  # no default ordering in GROUP BY
+
+    # Revenue by restaurant — one aggregate with a filtered Sum/Count per restaurant
+    _rests = list(restaurant_filter)
+    _agg = {}
+    for restaurant in _rests:
+        _rq = restaurant_orders_q(restaurant)
+        _agg[f'rev_{restaurant.pk}'] = Sum('total_amount', filter=_rq)
+        _agg[f'cnt_{restaurant.pk}'] = Count('id', filter=_rq)
+    _per = sold.aggregate(**_agg) if _agg else {}
+
     restaurant_revenue = []
-    for restaurant in restaurant_filter:
-        rest_orders = orders.filter(
-            Q(table_info__restaurant=restaurant) | Q(table_info__owner=restaurant.branch_owner)
-        )
-        rest_revenue = rest_orders.aggregate(total=Sum('total_amount'))['total'] or 0
-        rest_count = rest_orders.count()
-        
+    for restaurant in _rests:
+        rest_revenue = _per.get(f'rev_{restaurant.pk}') or 0
+        rest_count = _per.get(f'cnt_{restaurant.pk}') or 0
         restaurant_revenue.append({
             'restaurant': restaurant,
             'revenue': rest_revenue,
@@ -232,18 +256,33 @@ def view_all_orders(request):
         messages.error(request, 'All branch orders view requires a PRO subscription. Please upgrade your plan.')
         return redirect('admin_panel:admin_dashboard')
     
-    restaurants = Restaurant.objects.filter(main_owner=request.user)
+    restaurants = Restaurant.objects.filter(main_owner=request.user).select_related('branch_owner')
     
     # Build query for all orders from owned restaurants
     query = Q()
     for restaurant in restaurants:
-        restaurant_query = Q(table_info__restaurant=restaurant) | Q(table_info__owner=restaurant.branch_owner)
+        restaurant_query = (
+            Q(table_info__restaurant=restaurant) |
+            Q(table_info__owner=restaurant.branch_owner) |
+            (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner=restaurant.branch_owner) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner=restaurant.branch_owner)) |
+            (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner__in=managed_owner_ids(restaurant.branch_owner)) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner__in=managed_owner_ids(restaurant.branch_owner)))
+        )
         if query:
             query |= restaurant_query
         else:
             query = restaurant_query
-    
-    orders = Order.objects.filter(query).order_by('-created_at')
+
+    if not query:
+        orders = Order.objects.none()
+    else:
+        # Rows show the location (table_info.restaurant / owner) and the first items' names
+        from django.db.models import Prefetch as _Prefetch
+        from orders.models import OrderItem as _OrderItem
+        orders = Order.objects.filter(query).select_related(
+            'table_info__restaurant', 'table_info__owner', 'ordered_by',
+        ).prefetch_related(
+            _Prefetch('order_items', queryset=_OrderItem.objects.select_related('product')),
+        ).order_by('-created_at')
     
     # Filters
     status_filter = request.GET.get('status')
@@ -257,7 +296,9 @@ def view_all_orders(request):
             selected_restaurant = restaurants.get(id=restaurant_filter)
             orders = orders.filter(
                 Q(table_info__restaurant=selected_restaurant) |
-                Q(table_info__owner=selected_restaurant.branch_owner)
+                Q(table_info__owner=selected_restaurant.branch_owner) |
+                (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner=selected_restaurant.branch_owner) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner=selected_restaurant.branch_owner)) |
+                (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner__in=managed_owner_ids(selected_restaurant.branch_owner)) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner__in=managed_owner_ids(selected_restaurant.branch_owner)))
             )
         except Restaurant.DoesNotExist:
             pass
@@ -296,44 +337,43 @@ def branch_detail(request, restaurant_id):
     
     restaurant = get_object_or_404(Restaurant, id=restaurant_id, main_owner=request.user)
     
-    # Branch statistics
-    orders = Order.objects.filter(
-        Q(table_info__restaurant=restaurant) | Q(table_info__owner=restaurant.branch_owner)
-    )
-    
-    total_orders = orders.count()
-    total_revenue = orders.aggregate(total=Sum('total_amount'))['total'] or 0
+    # Branch statistics — this restaurant's own orders; revenue counts sales only
+    orders = Order.objects.filter(restaurant_orders_q(restaurant))
+    sold = orders.exclude(status__in=NON_REVENUE_STATUSES).exclude(payment_status='staff_meal')
+
+    total_orders = sold.count()
+    total_revenue = sold.aggregate(total=Sum('total_amount'))['total'] or 0
     
     # Today's stats
-    today = timezone.now().date()
-    today_orders = orders.filter(created_at__date=today)
-    today_revenue = today_orders.aggregate(total=Sum('total_amount'))['total'] or 0
-    today_order_count = today_orders.count()
+    from django.utils.timezone import localtime
+    today = localtime(timezone.now()).date()
+    today_orders = sold.filter(created_at__date=today)
+    _today = today_orders.aggregate(total=Sum('total_amount'), count=Count('id'))
+    today_revenue = _today['total'] or 0
+    today_order_count = _today['count'] or 0
     
     # This week's stats
     week_start = timezone.now() - timedelta(days=7)
-    week_orders = orders.filter(created_at__gte=week_start).count()
-    week_revenue = orders.filter(created_at__gte=week_start).aggregate(total=Sum('total_amount'))['total'] or 0
+    _week = sold.filter(created_at__gte=week_start).aggregate(total=Sum('total_amount'), count=Count('id'))
+    week_orders = _week['count'] or 0
+    week_revenue = _week['total'] or 0
     
     # Staff information
     staff = User.objects.filter(owner=restaurant.branch_owner)
     
     # Tables
-    tables = TableInfo.objects.filter(
-        Q(restaurant=restaurant) | Q(owner=restaurant.branch_owner)
-    )
+    _tables_q, _products_q = restaurant_tables_products_q(restaurant)
+    tables = TableInfo.objects.filter(_tables_q)
     
     # Products
-    products = Product.objects.filter(
-        Q(main_category__restaurant=restaurant) |
-        Q(main_category__owner=restaurant.branch_owner)
-    )
+    products = Product.objects.filter(_products_q)
     
     # Recent orders
-    recent_orders = orders.order_by('-created_at')[:10]
+    recent_orders = orders.prefetch_related('order_items').order_by('-created_at')[:10]
     
     context = {
         'restaurant': restaurant,
+        'branch': restaurant,          # template uses {{ branch.* }} alias
         'total_orders': total_orders,
         'total_revenue': total_revenue,
         'today_revenue': today_revenue,

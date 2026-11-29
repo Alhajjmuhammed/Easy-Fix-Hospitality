@@ -1,0 +1,73 @@
+# Kiswahili: staff meals (food given to staff, not sales) — 2026-11.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Staff meal (not paid, not a sale)"
+msgstr "Chakula cha wafanyakazi (hakilipwi, si mauzo)"
+
+msgid "Staff member"
+msgstr "Mfanyakazi"
+
+msgid "Choose"
+msgstr "Chagua"
+
+msgid "Not in the list"
+msgstr "Hayupo kwenye orodha"
+
+msgid "Full name"
+msgstr "Jina kamili"
+
+msgid "Role (optional)"
+msgstr "Cheo (si lazima)"
+
+msgid "Approved by (optional)"
+msgstr "Ameidhinisha (si lazima)"
+
+msgid "The food is prepared and stock goes down as usual. Nothing is charged, it is not counted in sales, and a staff meal slip without prices is printed."
+msgstr "Chakula kinaandaliwa na stoki inapungua kama kawaida. Hakuna kinachotozwa, hakihesabiwi kwenye mauzo, na karatasi ya chakula cha wafanyakazi isiyo na bei inachapishwa."
+
+msgid "Staff Meals"
+msgstr "Chakula cha Wafanyakazi"
+
+msgid "Staff meals"
+msgstr "Milo ya wafanyakazi"
+
+msgid "Staff meal"
+msgstr "Chakula cha wafanyakazi"
+
+msgid "Food given to staff. Not paid and not part of sales."
+msgstr "Chakula walichopewa wafanyakazi. Hakilipwi na si sehemu ya mauzo."
+
+msgid "Total value (menu price)"
+msgstr "Thamani jumla (bei ya menyu)"
+
+msgid "By staff member"
+msgstr "Kwa kila mfanyakazi"
+
+msgid "By item"
+msgstr "Kwa kila bidhaa"
+
+msgid "All staff meals"
+msgstr "Milo yote ya wafanyakazi"
+
+msgid "No staff meals in this period."
+msgstr "Hakuna milo ya wafanyakazi katika kipindi hiki."
+
+msgid "Meals"
+msgstr "Milo"
+
+msgid "Recorded by"
+msgstr "Imerekodiwa na"
+
+msgid "Approved by"
+msgstr "Ameidhinisha"
+
+msgid "Show"
+msgstr "Onyesha"
+
+msgid "Value"
+msgstr "Thamani"
+
+msgid "from"
+msgstr "kutoka"

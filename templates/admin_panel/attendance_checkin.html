@@ -1,0 +1,459 @@
+{% extends "admin_panel/base.html" %}
+{% load static i18n %}
+
+{% block title %}{% translate "Web Check-In / Check-Out" %}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .checkin-card {
+        border: none;
+        border-radius: 16px;
+        box-shadow: 0 6px 20px rgba(0,0,0,0.09);
+        max-width: 480px;
+        margin: 0 auto;
+    }
+    .status-icon-ring {
+        width: 80px;
+        height: 80px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 2rem;
+        margin: 0 auto 1rem;
+    }
+    .status-icon-ring.not-checked-in {
+        background: rgba(52,152,219,0.1);
+        color: var(--accent-color);
+    }
+    .status-icon-ring.checked-in {
+        background: rgba(39,174,96,0.12);
+        color: var(--success-color);
+    }
+    .status-icon-ring.checked-out {
+        background: rgba(44,62,80,0.1);
+        color: var(--primary-color);
+    }
+    .time-big {
+        font-size: 2.2rem;
+        font-weight: 700;
+        font-family: 'Courier New', monospace;
+        color: var(--primary-color);
+        line-height: 1;
+    }
+    .time-label {
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #6c757d;
+        font-weight: 600;
+        margin-bottom: 0.2rem;
+    }
+    .btn-checkin {
+        font-size: 1.05rem;
+        font-weight: 600;
+        padding: 0.75rem 2rem;
+        border-radius: 10px;
+        border: none;
+        transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .btn-checkin:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 16px rgba(0,0,0,0.15);
+    }
+    .shift-info-card {
+        background: #f8f9fa;
+        border-radius: 10px;
+        border: 1px solid #e9ecef;
+        padding: 1rem 1.25rem;
+    }
+    .shift-time-pair {
+        display: flex;
+        gap: 1.5rem;
+        flex-wrap: wrap;
+    }
+    .shift-time-item {
+        display: flex;
+        flex-direction: column;
+    }
+    .hours-display {
+        font-size: 1.4rem;
+        font-weight: 700;
+        color: var(--primary-color);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="content-header">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+        <div>
+            <h4 class="mb-0 fw-bold" style="color: var(--primary-color);">
+                <i class="bi bi-person-check me-2" style="color: var(--accent-color);"></i>{% translate "My Attendance" %}
+            </h4>
+            <small class="text-muted">
+                {{ today|date:"l, N j, Y" }}
+                <span class="mx-1">·</span>
+                <span class="fw-semibold" style="color: var(--accent-color);">{{ current_time }}</span>
+            </small>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{% url 'attendance:my' %}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-clock-history me-1"></i>{% translate "My History" %}
+            </a>
+            <a href="{% url 'attendance:dashboard' %}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-speedometer2 me-1"></i>{% translate "Dashboard" %}
+            </a>
+        </div>
+    </div>
+</div>
+
+<div class="content-wrapper">
+    <div class="row justify-content-center">
+        <div class="col-12 col-md-7 col-lg-5">
+
+            <!-- Status Card -->
+            <div class="card checkin-card mb-4">
+                <div class="card-body text-center py-4 px-4">
+
+                    {% if not record %}
+                    <!-- Not checked in -->
+                    <div class="status-icon-ring not-checked-in">
+                        <i class="bi bi-door-open"></i>
+                    </div>
+                    <h5 class="fw-bold mb-1" style="color: var(--primary-color);">{% translate "Not Checked In" %}</h5>
+                    <p class="text-muted small mb-4">{% translate "You have not checked in today." %}</p>
+                    {% if can_web_checkin %}
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="check_in">
+                        <button type="submit" class="btn btn-checkin w-100"
+                                style="background-color: var(--success-color); color: #fff;">
+                            <i class="bi bi-box-arrow-in-right me-2"></i>{% translate "Check In Now" %}
+                        </button>
+                    </form>
+                    {% else %}
+                    <!-- Camera QR scanner for non-owners -->
+                    <div id="qr-scanner-section">
+                        <div id="qr-video-wrap" style="position:relative;width:100%;max-width:320px;margin:0 auto 1rem;border-radius:12px;overflow:hidden;background:#000;">
+                            <video id="qr-video" style="width:100%;display:block;" playsinline autoplay muted></video>
+                            <canvas id="qr-canvas" style="display:none;"></canvas>
+                            <!-- corner brackets -->
+                            <div style="position:absolute;inset:0;pointer-events:none;">
+                                <div style="position:absolute;top:12px;left:12px;width:28px;height:28px;border-top:3px solid #fff;border-left:3px solid #fff;border-radius:3px 0 0 0;"></div>
+                                <div style="position:absolute;top:12px;right:12px;width:28px;height:28px;border-top:3px solid #fff;border-right:3px solid #fff;border-radius:0 3px 0 0;"></div>
+                                <div style="position:absolute;bottom:12px;left:12px;width:28px;height:28px;border-bottom:3px solid #fff;border-left:3px solid #fff;border-radius:0 0 0 3px;"></div>
+                                <div style="position:absolute;bottom:12px;right:12px;width:28px;height:28px;border-bottom:3px solid #fff;border-right:3px solid #fff;border-radius:0 0 3px 0;"></div>
+                            </div>
+                        </div>
+                        <p class="text-muted small mb-3">{% translate "Point your camera at the restaurant QR code" %}</p>
+                        <div id="qr-status" class="mb-2" style="min-height:1.5rem;font-weight:600;"></div>
+                        <div id="qr-cam-error" class="alert alert-warning d-none text-start" style="border-radius:10px;font-size:0.88rem;">
+                            <i class="bi bi-camera-video-off me-2"></i>
+                            <span id="qr-cam-error-msg">{% translate "Camera not available." %}</span>
+                            <div class="mt-2">
+                                <button id="qr-retry-btn" type="button" class="btn btn-sm btn-warning" onclick="window._qrRetry && window._qrRetry()">
+                                    <i class="bi bi-arrow-clockwise me-1"></i>{% translate "Try Camera Again" %}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    {% elif record.check_in and not record.check_out %}
+                    <!-- Checked in, not yet checked out -->
+                    <div class="status-icon-ring checked-in">
+                        <i class="bi bi-person-check-fill"></i>
+                    </div>
+                    <div class="mb-3">
+                        <span class="badge px-3 py-2" style="background-color: var(--success-color); font-size: 0.9rem;">
+                            <i class="bi bi-check-circle me-1"></i>
+                            {% blocktranslate with time=record.check_in|date:"H:i" %}Checked In at {{ time }}{% endblocktranslate %}
+                        </span>
+                    </div>
+                    {% if record.is_late %}
+                    <div class="mb-3">
+                        <span class="badge bg-warning text-dark px-3 py-2">
+                            <i class="bi bi-clock-history me-1"></i>{% translate "Late Arrival" %}
+                        </span>
+                    </div>
+                    {% endif %}
+                    <p class="text-muted small mb-4">{% translate "You are currently on the clock. Scan the QR code to check out." %}</p>
+                    {% if can_web_checkin %}
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="check_out">
+                        <button type="submit" class="btn btn-checkin w-100"
+                                style="background-color: var(--danger-color); color: #fff;">
+                            <i class="bi bi-box-arrow-right me-2"></i>{% translate "Check Out Now" %}
+                        </button>
+                    </form>
+                    {% else %}
+                    <!-- Camera QR scanner for checkout -->
+                    <div id="qr-scanner-section">
+                        <div id="qr-video-wrap" style="position:relative;width:100%;max-width:320px;margin:0 auto 1rem;border-radius:12px;overflow:hidden;background:#000;">
+                            <video id="qr-video" style="width:100%;display:block;" playsinline autoplay muted></video>
+                            <canvas id="qr-canvas" style="display:none;"></canvas>
+                            <div style="position:absolute;inset:0;pointer-events:none;">
+                                <div style="position:absolute;top:12px;left:12px;width:28px;height:28px;border-top:3px solid #fff;border-left:3px solid #fff;border-radius:3px 0 0 0;"></div>
+                                <div style="position:absolute;top:12px;right:12px;width:28px;height:28px;border-top:3px solid #fff;border-right:3px solid #fff;border-radius:0 3px 0 0;"></div>
+                                <div style="position:absolute;bottom:12px;left:12px;width:28px;height:28px;border-bottom:3px solid #fff;border-left:3px solid #fff;border-radius:0 0 0 3px;"></div>
+                                <div style="position:absolute;bottom:12px;right:12px;width:28px;height:28px;border-bottom:3px solid #fff;border-right:3px solid #fff;border-radius:0 0 3px 0;"></div>
+                            </div>
+                        </div>
+                        <p class="text-muted small mb-3">{% translate "Point your camera at the restaurant QR code to check out" %}</p>
+                        <div id="qr-status" class="mb-2" style="min-height:1.5rem;font-weight:600;"></div>
+                        <div id="qr-cam-error" class="alert alert-warning d-none text-start" style="border-radius:10px;font-size:0.88rem;">
+                            <i class="bi bi-camera-video-off me-2"></i>
+                            <span id="qr-cam-error-msg">{% translate "Camera not available." %}</span>
+                            <div class="mt-2">
+                                <button id="qr-retry-btn" type="button" class="btn btn-sm btn-warning" onclick="window._qrRetry && window._qrRetry()">
+                                    <i class="bi bi-arrow-clockwise me-1"></i>{% translate "Try Camera Again" %}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    {% else %}
+                    <!-- Fully checked out -->
+                    <div class="status-icon-ring checked-out">
+                        <i class="bi bi-calendar2-check-fill"></i>
+                    </div>
+                    <h5 class="fw-bold mb-3" style="color: var(--primary-color);">{% translate "Shift Complete" %}</h5>
+                    <div class="row g-3 mb-3 text-start">
+                        <div class="col-6">
+                            <div class="time-label">{% translate "Check In" %}</div>
+                            <div class="time-big">{{ record.check_in|date:"H:i" }}</div>
+                        </div>
+                        <div class="col-6">
+                            <div class="time-label">{% translate "Check Out" %}</div>
+                            <div class="time-big">{{ record.check_out|date:"H:i" }}</div>
+                        </div>
+                    </div>
+                    {% if record.work_minutes %}
+                    <div class="mb-3">
+                        <div class="time-label">{% translate "Total Hours" %}</div>
+                        <div class="hours-display" id="hoursDisplay">{% blocktranslate with n=record.work_minutes %}{{ n }} min{% endblocktranslate %}</div>
+                    </div>
+                    {% endif %}
+                    <div class="d-flex justify-content-center gap-2 flex-wrap">
+                        {% if record.is_late %}
+                        <span class="badge bg-warning text-dark px-3 py-2">
+                            <i class="bi bi-clock-history me-1"></i>{% translate "Late" %}
+                        </span>
+                        {% else %}
+                        <span class="badge bg-success px-3 py-2">
+                            <i class="bi bi-check-circle me-1"></i>{% translate "On Time" %}
+                        </span>
+                        {% endif %}
+                        {% if record.is_overtime %}
+                        <span class="badge bg-danger px-3 py-2">
+                            <i class="bi bi-lightning me-1"></i>{% translate "Overtime" %}
+                        </span>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                </div>
+            </div>
+
+            <!-- Shift Info -->
+            {% if shift %}
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-white border-bottom py-2">
+                    <h6 class="mb-0 fw-semibold" style="color: var(--primary-color); font-size: 0.9rem;">
+                        <i class="bi bi-clock me-2" style="color: var(--accent-color);"></i>{% translate "Current Shift" %}
+                    </h6>
+                </div>
+                <div class="card-body py-3">
+                    <div class="fw-bold mb-2">{{ shift.name }}</div>
+                    <div class="shift-time-pair">
+                        <div class="shift-time-item">
+                            <span class="time-label">{% translate "Start" context "shift start time" %}</span>
+                            <span class="fw-semibold" style="font-family: 'Courier New', monospace;">{{ shift.start_time|time:"H:i" }}</span>
+                        </div>
+                        <div class="shift-time-item">
+                            <span class="time-label">{% translate "End" %}</span>
+                            <span class="fw-semibold" style="font-family: 'Courier New', monospace;">{{ shift.end_time|time:"H:i" }}</span>
+                        </div>
+                        <div class="shift-time-item">
+                            <span class="time-label">{% translate "Grace" %}</span>
+                            <span class="fw-semibold">{% blocktranslate with n=shift.grace_minutes %}{{ n }} min{% endblocktranslate %}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+
+            <div class="text-center">
+                <a href="{% url 'attendance:my' %}" class="text-decoration-none text-muted small">
+                    <i class="bi bi-clock-history me-1"></i>{% translate "View My Attendance History" %}
+                </a>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+{% translate "QR detected — recording..." as t_qr_detected %}
+{% translate "Could not record attendance." as t_could_not_record %}
+{% translate "Network error. Please try again." as t_network_error %}
+{% translate "Camera requires HTTPS. Open <strong>https://hospitality.easyfixsoft.com</strong> — not http://." as t_cam_https %}
+{% translate "Camera access blocked. Tap the <strong>camera icon</strong> in your browser address bar, set it to <strong>Allow</strong>, then tap <em>Try Camera Again</em> below." as t_cam_denied %}
+{% translate "Could not load QR scanner. Please check your internet connection and tap Try Camera Again." as t_cam_cdnfail %}
+{% translate "Camera not available. Tap Try Camera Again, or check that no other app is using your camera." as t_cam_unavailable %}
+<script>
+{% if record and record.work_minutes %}
+(function() {
+    var mins = {{ record.work_minutes|default:0 }};
+    var h = Math.floor(mins / 60);
+    var m = mins % 60;
+    var el = document.getElementById('hoursDisplay');
+    if (el) { el.textContent = h + 'h ' + m + 'm'; }
+})();
+{% endif %}
+
+{% if not can_web_checkin and not record or not can_web_checkin and record and record.check_in and not record.check_out %}
+// Camera QR scanner using jsQR
+(function() {
+    var QR_SCAN_URL = "{% url 'attendance:qr_web_scan' %}";
+    var CSRF = "{{ csrf_token }}";
+    var video = document.getElementById('qr-video');
+    var canvas = document.getElementById('qr-canvas');
+    var statusEl = document.getElementById('qr-status');
+    var errorEl = document.getElementById('qr-cam-error');
+    var scanning = true;
+    var submitted = false;
+
+    if (!video) return; // already done / owner view
+
+    function setStatus(msg, color) {
+        if (statusEl) { statusEl.textContent = msg; statusEl.style.color = color || 'inherit'; }
+    }
+
+    // Expose retry so the button and visibilitychange can call it
+    window._qrRetry = function() {
+        if (errorEl) errorEl.classList.add('d-none');
+        if (video) video.style.display = 'block';
+        scanning = true;
+        submitted = false;
+        stopCamera();
+        if (window.jsQR) { startCamera(); } else { loadJsQR(); }
+    };
+
+    // When user returns from Chrome Settings after granting permission, auto-retry
+    document.addEventListener('visibilitychange', function() {
+        if (!document.hidden && errorEl && !errorEl.classList.contains('d-none')) {
+            window._qrRetry();
+        }
+    });
+
+    function loadJsQR() {
+        var s = document.createElement('script');
+        s.src = '{% static "js/jsqr.min.js" %}';
+        s.onload = startCamera;
+        s.onerror = function() { showError('cdnfail'); };
+        document.head.appendChild(s);
+    }
+    loadJsQR();
+
+    function startCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            showError(); return;
+        }
+        // Try rear camera first; fall back to any camera if OverconstrainedError
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+            .catch(function(err) {
+                if (err && (err.name === 'OverconstrainedError' || err.name === 'ConstraintNotSatisfiedError')) {
+                    return navigator.mediaDevices.getUserMedia({ video: true });
+                }
+                return Promise.reject(err);
+            })
+            .then(function(stream) {
+                if (errorEl) errorEl.classList.add('d-none');
+                video.style.display = 'block';
+                video.srcObject = stream;
+                video.play();
+                requestAnimationFrame(tick);
+            })
+            .catch(function(err) {
+                var denied = err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError');
+                showError(denied ? 'denied' : '');
+            });
+    }
+
+    function tick() {
+        if (!scanning || submitted) return;
+        if (video.readyState === video.HAVE_ENOUGH_DATA) {
+            canvas.width  = video.videoWidth;
+            canvas.height = video.videoHeight;
+            var ctx = canvas.getContext('2d');
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            if (window.jsQR) {
+                var code = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: 'dontInvert' });
+                if (code && code.data && code.data.startsWith('ATT-')) {
+                    scanning = false;
+                    stopCamera();
+                    submitToken(code.data);
+                    return;
+                }
+            }
+        }
+        requestAnimationFrame(tick);
+    }
+
+    function stopCamera() {
+        if (video.srcObject) {
+            video.srcObject.getTracks().forEach(function(t) { t.stop(); });
+        }
+    }
+
+    function submitToken(token) {
+        if (submitted) return;
+        submitted = true;
+        setStatus("{{ t_qr_detected|escapejs }}", '#1565C0');
+        fetch(QR_SCAN_URL, {
+            method: 'POST',
+            headers: { 'X-CSRFToken': CSRF, 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'qr_token=' + encodeURIComponent(token),
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data.success) {
+                setStatus('✓ ' + data.message, '#2E7D32');
+                setTimeout(function() { window.location.reload(); }, 1500);
+            } else {
+                setStatus(data.message || data.error || "{{ t_could_not_record|escapejs }}", '#c0392b');
+                setTimeout(function() { scanning = true; submitted = false; startCamera(); }, 3000);
+            }
+        })
+        .catch(function() {
+            setStatus("{{ t_network_error|escapejs }}", '#c0392b');
+            setTimeout(function() { scanning = true; submitted = false; startCamera(); }, 3000);
+        });
+    }
+
+    function showError(reason) {
+        if (video) video.style.display = 'none';
+        if (errorEl) {
+            errorEl.classList.remove('d-none');
+            var msgEl = document.getElementById('qr-cam-error-msg');
+            if (msgEl) {
+                if (!window.isSecureContext) {
+                    msgEl.innerHTML = "{{ t_cam_https|escapejs }}";
+                } else if (reason === 'denied') {
+                    msgEl.innerHTML = "{{ t_cam_denied|escapejs }}";
+                } else if (reason === 'cdnfail') {
+                    msgEl.textContent = "{{ t_cam_cdnfail|escapejs }}";
+                } else {
+                    msgEl.textContent = "{{ t_cam_unavailable|escapejs }}";
+                }
+            }
+        }
+    }
+})();
+{% endif %}
+</script>
+{% endblock %}

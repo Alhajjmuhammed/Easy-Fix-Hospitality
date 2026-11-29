@@ -1,0 +1,170 @@
+{% extends 'admin_panel/base.html' %}
+
+{% block title %}EasyFix Marketplace - {{ restaurant.name }}{% endblock %}
+{% block page_title %}EasyFix Marketplace{% endblock %}
+{% block page_description %}Sell on the EasyFix Marketplace app: riders and customers collect at your counter{% endblock %}
+
+{% block extra_css %}
+<style>
+    .mp-panel { border: 1px solid #dee2e6; background: #fff; margin-bottom: 16px; }
+    .mp-panel > .mp-head { background: #2c3e50; color: #fff; padding: 8px 14px; font-weight: 600; font-size: .9rem;
+                           display: flex; justify-content: space-between; align-items: center; }
+    .mp-panel > .mp-body { padding: 14px; }
+    .mp-panel .form-control, .mp-panel .form-select, .mp-panel .btn, .mp-pill, .mp-panel .alert { border-radius: 0; }
+    .mp-pill { display: inline-block; padding: 2px 8px; font-size: .75rem; font-weight: 700; }
+    .mp-on { background: #1abc9c; color: #fff; } .mp-off { background: #adb5bd; color: #fff; }
+    .mp-warn { background: #f39c12; color: #fff; } .mp-bad { background: #e74c3c; color: #fff; }
+    .mp-kv { display: grid; grid-template-columns: 170px 1fr; gap: 4px 10px; font-size: .85rem; }
+    .mp-kv dt { color: #6c757d; font-weight: 500; } .mp-kv dd { margin: 0; }
+    .mp-modes .btn { min-width: 92px; }
+    .mp-hint { font-size: .78rem; color: #6c757d; }
+    .mp-give code { background: #f4f6f8; padding: 1px 5px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <strong>{{ restaurant.name }}</strong>
+            {% if not restaurant.is_main_restaurant %}<span class="mp-pill mp-off ms-1">Branch</span>{% endif %}
+            {% if link and link.enabled %}
+                <span class="mp-pill {% if link.accepting_orders %}mp-on{% elif link.mode == 'closed' %}mp-bad{% else %}mp-warn{% endif %} ms-2">{{ link.status_label }}</span>
+            {% else %}
+                <span class="mp-pill mp-off ms-2">Switched off</span>
+            {% endif %}
+        </div>
+        <div class="d-flex gap-2 align-items-center">
+            {% if restaurants|length > 1 %}
+            <form method="get" class="d-flex gap-2">
+                <select name="restaurant" class="form-select form-select-sm" style="border-radius:0" onchange="this.form.submit()">
+                    {% for r in restaurants %}<option value="{{ r.pk }}" {% if r.pk == restaurant.pk %}selected{% endif %}>{{ r.name }}</option>{% endfor %}
+                </select>
+            </form>
+            {% endif %}
+            {% if link and link.pk %}
+            <a class="btn btn-sm btn-outline-dark" style="border-radius:0" href="{% url 'marketplace_link:report' %}?restaurant={{ restaurant.pk }}"><i class="fas fa-chart-bar"></i> Marketplace report</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="row">
+        <!-- Connection -->
+        <div class="col-lg-6">
+            <div class="mp-panel">
+                <div class="mp-head"><span><i class="fas fa-plug"></i> Connection</span></div>
+                <div class="mp-body">
+                    <form method="post" autocomplete="off">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="save">
+                        <input type="hidden" name="restaurant" value="{{ restaurant.pk }}">
+                        <div class="form-check form-switch mb-3">
+                            <input class="form-check-input" type="checkbox" role="switch" id="mpEnabled" name="enabled" {% if link.enabled %}checked{% endif %}>
+                            <label class="form-check-label fw-bold" for="mpEnabled">Sell on EasyFix Marketplace</label>
+                            <div class="mp-hint">Off: nothing changes for your restaurant. On: marketplace orders arrive on your order screens and printers.</div>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-sm-4">
+                                <label class="form-label small fw-bold" for="mpLinkId">Link id</label>
+                                <input class="form-control form-control-sm" id="mpLinkId" name="link_id" value="{{ link.link_id|default:'' }}" placeholder="e.g. 7">
+                            </div>
+                            <div class="col-sm-8">
+                                <label class="form-label small fw-bold" for="mpUrl">Marketplace address</label>
+                                <input class="form-control form-control-sm" id="mpUrl" name="marketplace_url" value="{{ link.marketplace_url|default:default_url }}">
+                            </div>
+                            <div class="col-sm-6">
+                                <label class="form-label small fw-bold" for="mpKey">API key (outbound_api_key)</label>
+                                <input type="password" class="form-control form-control-sm" id="mpKey" name="api_key"
+                                       placeholder="{% if link.api_key_hint %}Saved: ••••••{{ link.api_key_hint }}{% else %}Paste the key from EasyFix{% endif %}">
+                            </div>
+                            <div class="col-sm-6">
+                                <label class="form-label small fw-bold" for="mpSecret">Signing secret (inbound_secret)</label>
+                                <input type="password" class="form-control form-control-sm" id="mpSecret" name="inbound_secret"
+                                       placeholder="{% if link.inbound_secret %}Saved: ••••••••••{% else %}Paste the secret from EasyFix{% endif %}">
+                            </div>
+                        </div>
+                        <div class="mp-hint mt-1">Keys are never shown again after saving. Leave a field empty to keep the saved value.</div>
+                        <button type="submit" class="btn btn-sm btn-success mt-3"><i class="fas fa-save"></i> Save</button>
+                    </form>
+                    <hr>
+                    <div class="mp-give mp-hint">
+                        <strong>Give EasyFix these values</strong> to connect this restaurant:<br>
+                        System <code>restaurant</code> &middot; Base URL <code>{{ base_url }}</code> &middot;
+                        Tenant id <code>{{ tenant_id }}</code> &middot; Location id <code>{{ location_id }}</code>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <!-- Status on EasyFix -->
+            <div class="mp-panel">
+                <div class="mp-head">
+                    <span><i class="fas fa-mobile-alt"></i> On the EasyFix app</span>
+                    <form method="post" class="m-0">
+                        {% csrf_token %}<input type="hidden" name="action" value="test"><input type="hidden" name="restaurant" value="{{ restaurant.pk }}">
+                        <button class="btn btn-sm btn-light py-0" {% if not link or not link.pk %}disabled{% endif %}><i class="fas fa-vial"></i> Test connection</button>
+                    </form>
+                </div>
+                <div class="mp-body">
+                    {% if test.ok %}
+                    <dl class="mp-kv mb-0">
+                        <dt>EasyFix shows you in the app</dt>
+                        <dd>{% if test.shown_in_app and test.link_active %}<span class="mp-pill mp-on">Yes</span>{% else %}<span class="mp-pill mp-bad">No</span>{% endif %}</dd>
+                        <dt>Outlet</dt><dd>{{ test.outlet_name|default:"-" }}</dd>
+                        <dt>Outlet status</dt><dd>{{ test.outlet_status|default:"-"|capfirst }}{% if test.closed_reason %} &middot; {{ test.closed_reason }}{% endif %}</dd>
+                        <dt>Products on EasyFix</dt><dd>{{ test.products|default:0 }}</dd>
+                        <dt>Last catalog sync</dt><dd>{{ test_sync_at|date:"d M Y H:i"|default:"Never" }}</dd>
+                        <dt>Checked</dt><dd>{{ link.last_test_at|date:"d M Y H:i" }}</dd>
+                    </dl>
+                    {% elif test.error %}
+                    <div class="alert alert-danger small mb-0">Last test failed ({{ link.last_test_at|date:"d M H:i" }}): {{ test.error }}</div>
+                    {% else %}
+                    <p class="mp-hint mb-0">Press <strong>Test connection</strong> after saving the keys to see how EasyFix shows your restaurant.</p>
+                    {% endif %}
+                    {% if link.last_inbound_at %}<div class="mp-hint mt-2">Last call from EasyFix: {{ link.last_inbound_at|date:"d M Y H:i" }} &middot; Orders today: {{ orders_today }}</div>{% endif %}
+                </div>
+            </div>
+
+            <!-- Taking orders -->
+            <div class="mp-panel">
+                <div class="mp-head"><span><i class="fas fa-store"></i> Taking orders</span><span class="small">{% if link %}{{ link.status_label }}{% endif %}</span></div>
+                <div class="mp-body">
+                    <form method="post" class="mp-modes d-flex flex-wrap gap-2 m-0">
+                        {% csrf_token %}<input type="hidden" name="restaurant" value="{{ restaurant.pk }}">
+                        {% with on=link.enabled %}
+                        <button name="action" value="open" class="btn btn-sm {% if link.mode == 'open' and not link.is_busy %}btn-success{% else %}btn-outline-success{% endif %}" {% if not on %}disabled{% endif %}>Open</button>
+                        <button name="action" value="busy" class="btn btn-sm {% if link.is_busy %}btn-warning{% else %}btn-outline-warning{% endif %}" {% if not on %}disabled{% endif %}>Busy 30 min</button>
+                        <button name="action" value="closed" class="btn btn-sm {% if link.mode == 'closed' %}btn-danger{% else %}btn-outline-danger{% endif %}" {% if not on %}disabled{% endif %}>Closed</button>
+                        <button name="action" value="auto" class="btn btn-sm {% if link.mode == 'auto' and not link.is_busy %}btn-secondary{% else %}btn-outline-secondary{% endif %}" {% if not on %}disabled{% endif %}>Normal hours</button>
+                        {% endwith %}
+                    </form>
+                    <div class="mp-hint mt-2">Busy pauses new orders for 30 minutes. Closed stops them until you press Open or Normal hours.</div>
+                </div>
+            </div>
+
+            <!-- Sync health -->
+            <div class="mp-panel">
+                <div class="mp-head"><span><i class="fas fa-sync-alt"></i> Sync with EasyFix</span></div>
+                <div class="mp-body">
+                    {% if health %}
+                    <dl class="mp-kv">
+                        <dt>Waiting to send</dt><dd>{{ health.pending }}{% if health.retrying %} <span class="mp-pill mp-warn">{{ health.retrying }} retrying</span>{% endif %}</dd>
+                        <dt>Refused by EasyFix</dt><dd>{{ health.refused }}</dd>
+                        <dt>Last sent</dt><dd>{{ health.last_sent_at|date:"d M Y H:i"|default:"Never" }}</dd>
+                        {% if health.last_error %}<dt>Last problem</dt><dd class="text-danger small">{{ health.last_error|truncatechars:160 }}</dd>{% endif %}
+                    </dl>
+                    {% else %}
+                    <p class="mp-hint">Nothing sent yet.</p>
+                    {% endif %}
+                    <form method="post" class="d-flex gap-2 m-0">
+                        {% csrf_token %}<input type="hidden" name="restaurant" value="{{ restaurant.pk }}">
+                        <button name="action" value="resend_catalog" class="btn btn-sm btn-outline-dark" {% if not link.enabled %}disabled{% endif %}><i class="fas fa-upload"></i> Resend catalog</button>
+                        {% if health.pending %}<button name="action" value="retry_now" class="btn btn-sm btn-outline-dark"><i class="fas fa-redo"></i> Retry now</button>{% endif %}
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

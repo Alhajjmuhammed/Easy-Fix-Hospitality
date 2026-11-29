@@ -1,0 +1,27 @@
+{% comment %} Print / Reprint buttons (links marked data-print-post) send a POST with the CSRF token
+   instead of opening the address: the job is sent once, a refresh or a restored tab never
+   prints again, and no other website can make this printer print. {% endcomment %}
+<script>
+(function () {
+  if (window.__printPostReady) return;
+  window.__printPostReady = true;
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('a[data-print-post]') : null;
+    if (!a) return;
+    e.preventDefault();
+    var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    var field = document.querySelector('input[name=csrfmiddlewaretoken]');
+    var token = m ? decodeURIComponent(m[1]) : (field ? field.value : '');
+    var f = document.createElement('form');
+    f.method = 'post';
+    f.action = a.getAttribute('href');
+    f.target = a.getAttribute('target') || '_self';
+    var i = document.createElement('input');
+    i.type = 'hidden'; i.name = 'csrfmiddlewaretoken'; i.value = token;
+    f.appendChild(i);
+    document.body.appendChild(f);
+    f.submit();
+    f.parentNode.removeChild(f);
+  });
+})();
+</script>

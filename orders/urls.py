@@ -1,6 +1,8 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from . import views
+from . import views, views_feedback, views_sms
+from cashier import views_loyalty as loyalty_views
+from cashier import views_mobile_money as mm_views
 from .api_printjob import PrintJobViewSet
 
 app_name = 'orders'
@@ -19,13 +21,18 @@ urlpatterns = [
     
     # Buffet management
     path('buffet/', views.buffet_dashboard, name='buffet_dashboard'),
-    
+    path('buffet/reports/', views.buffet_reports, name='buffet_reports'),
+
     # Service management
     path('service/', views.service_dashboard, name='service_dashboard'),
+    path('service/reports/', views.service_reports, name='service_reports'),
     
     path('', views.order_list, name='order_list'),
     path('create/', views.create_order, name='create_order'),
     
+    # QR code scanner for dine-in
+    path('scan/', views.scan_qr, name='scan_qr'),
+
     # Customer ordering flow
     path('table/', views.select_table, name='select_table'),
     path('table/choose-action/', views.choose_order_action, name='choose_order_action'),
@@ -43,6 +50,13 @@ urlpatterns = [
     # Customer order management
     path('my-orders/', views.my_orders, name='my_orders'),
     path('order/<int:order_id>/', views.order_detail, name='order_detail'),
+    path('order/<int:order_id>/rate/', views_feedback.rate_order, name='rate_order'),
+    path('feedback/', views_feedback.feedback_list, name='feedback'),
+    path('my-points/', loyalty_views.my_points_web, name='my_points'),
+    path('sms-settings/', views_sms.sms_settings, name='sms_settings'),
+    path('order/<int:order_id>/mobile-money/', mm_views.start_web, name='mobile_money_start'),
+    path('mobile-money/<int:charge_id>/', mm_views.charge_status_web, name='mobile_money_status'),
+    path('feedback/<int:rating_id>/reply/', views_feedback.feedback_reply, name='feedback_reply'),
     path('receipt/<int:order_id>/', views.view_receipt, name='view_receipt'),
     path('track/<str:order_number>/', views.track_order, name='track_order'),
     path('customer-cancel/<int:order_id>/', views.customer_cancel_order, name='customer_cancel_order'),

@@ -1,9 +1,22 @@
+import logging
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
+from restaurant_system.db_utils import managed_owner_ids
+
+logger = logging.getLogger(__name__)
+
+
+def _safe_csv(value):
+    """Prevent CSV formula injection: prefix dangerous leading characters."""
+    s = str(value) if value is not None else ''
+    if s and s[0] in ('=', '+', '-', '@', '|', '%'):
+        return '\t' + s
+    return s
 from django.contrib import messages
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Count, Q, Prefetch, Sum, Avg, F
 from django.http import JsonResponse
+from django.views.decorators.http import require_POST
 from django.core.paginator import Paginator
 from django.utils import timezone
 from decimal import Decimal
@@ -14,7 +27,169 @@ from orders.models import Order
 from accounts.models import User, Role
 
 def home(request):
+    # Owners, managers and admins belong in the admin panel, not the customer-facing home page
+    if request.user.is_authenticated and (
+        request.user.is_owner() or
+        request.user.is_manager() or
+        request.user.is_admin()
+    ):
+        return redirect('admin_panel:admin_dashboard')
     return render(request, 'restaurant/home.html')
+
+
+def browse_restaurants(request):
+    """List restaurants that allow remote ordering (delivery & pickup)."""
+    from restaurant.models_restaurant import Restaurant as RestaurantModel
+
+    # If user explicitly wants to switch, clear current remote session
+    if request.GET.get('switch') == '1':
+        for key in ('selected_restaurant_id', 'selected_restaurant_name',
+                    'order_type', 'delivery_address', 'delivery_phone', 'delivery_lat', 'delivery_lng',
+                    'selected_table', 'selected_table_id', 'cart'):
+            request.session.pop(key, None)
+        request.session.modified = True
+        return redirect('restaurant:browse_restaurants')
+
+    # Detect active remote-order session so we can show a "continue or switch" prompt
+    active_restaurant_name = None
+    active_order_type = request.session.get('order_type', 'dine-in')
+    if active_order_type in ('delivery', 'pickup') and request.session.get('selected_restaurant_id'):
+        active_restaurant_name = request.session.get('selected_restaurant_name', 'your restaurant')
+
+    search = request.GET.get('q', '').strip()
+    qs = RestaurantModel.objects.filter(
+        Q(allow_remote_orders=True) | Q(reservations_enabled=True), is_active=True,
+    ).select_related('main_owner', 'branch_owner')
+    if search:
+        qs = qs.filter(
+            Q(name__icontains=search) |
+            Q(address__icontains=search)
+        )
+    from restaurant.reservations import open_for_bookings
+    # Only restaurants customers may use right now (not expired/blocked/deactivated)
+    restaurants = [r for r in qs
+                   if (r.allow_remote_orders or open_for_bookings(r)) and r.open_owner() is not None]
+    return render(request, 'restaurant/browse_restaurants.html', {
+        'restaurants': restaurants,
+        'search': search,
+        'active_restaurant_name': active_restaurant_name,
+        'active_order_type': active_order_type,
+    })
+
+
+def _parse_coords(lat, lng):
+    """Return (lat, lng) as strings with 7 decimals when both are valid, else (None, None)."""
+    try:
+        lat_f, lng_f = float(lat), float(lng)
+    except (TypeError, ValueError):
+        return None, None
+    if not (-90 <= lat_f <= 90 and -180 <= lng_f <= 180) or (lat_f == 0 and lng_f == 0):
+        return None, None
+    return f'{lat_f:.7f}', f'{lng_f:.7f}'
+
+
+def _remote_order_owner(restaurant_obj):
+    """Branches are served by their branch_owner, main restaurants by main_owner (as in qr_code_access)."""
+    if not restaurant_obj.is_main_restaurant and restaurant_obj.branch_owner:
+        return restaurant_obj.branch_owner
+    return restaurant_obj.main_owner
+
+
+@login_required
+def select_order_type(request, restaurant_id):
+    """Choose Delivery or Pickup for a remote-order restaurant."""
+    from restaurant.models_restaurant import Restaurant as RestaurantModel
+    restaurant_obj = get_object_or_404(
+        RestaurantModel.objects.filter(Q(allow_remote_orders=True) | Q(reservations_enabled=True)),
+        id=restaurant_id,
+        is_active=True,
+    )
+    if restaurant_obj.open_owner() is None:  # expired/blocked subscription or owner off
+        from django.http import Http404
+        raise Http404
+    owner = _remote_order_owner(restaurant_obj)
+    from restaurant.reservations import open_for_bookings
+    can_book = open_for_bookings(restaurant_obj)
+    if not restaurant_obj.allow_remote_orders and not can_book:
+        from django.http import Http404
+        raise Http404
+
+    if request.method == 'POST':
+        if not restaurant_obj.allow_remote_orders:  # booking-only restaurant: no delivery/pickup
+            messages.error(request, 'This restaurant is not taking delivery or pickup orders.')
+            return redirect('restaurant:select_order_type', restaurant_id=restaurant_obj.id)
+        chosen_type = request.POST.get('order_type', 'pickup')
+        if chosen_type == 'delivery':
+            # order_type is only set once delivery_info has captured address + phone
+            return redirect('restaurant:delivery_info', restaurant_id=restaurant_obj.id)
+
+        # A different restaurant empties the cart (items never mix restaurants)
+        from accounts.security_utils import set_session_restaurant
+        set_session_restaurant(request.session, owner.id)
+        request.session['selected_restaurant_name'] = restaurant_obj.name
+        request.session['order_type'] = 'pickup'
+        request.session['delivery_address'] = ''
+        request.session['delivery_phone'] = ''
+        # Clear old table / add-to-order data so it doesn't interfere
+        for key in ('selected_table', 'selected_table_id', 'add_to_order_id', 'order_mode', 'delivery_lat', 'delivery_lng'):
+            request.session.pop(key, None)
+        return redirect('restaurant:menu')
+
+    return render(request, 'restaurant/select_order_type.html', {
+        'restaurant': restaurant_obj,
+        'can_book': can_book,
+    })
+
+
+@login_required
+def delivery_info(request, restaurant_id):
+    """Enter delivery address and phone for a delivery order."""
+    from restaurant.models_restaurant import Restaurant as RestaurantModel
+    restaurant_obj = get_object_or_404(
+        RestaurantModel,
+        id=restaurant_id,
+        allow_remote_orders=True,
+        is_active=True,
+    )
+    if restaurant_obj.open_owner() is None:  # expired/blocked subscription or owner off
+        from django.http import Http404
+        raise Http404
+    owner = _remote_order_owner(restaurant_obj)
+
+    if request.method == 'POST':
+        address = request.POST.get('delivery_address', '').strip()
+        phone = request.POST.get('delivery_phone', '').strip()
+        if not address:
+            messages.error(request, 'Please enter your delivery address.')
+        elif not phone:
+            messages.error(request, 'Please enter your phone number so the rider can contact you.')
+        else:
+            # A different restaurant empties the cart (items never mix restaurants)
+            from accounts.security_utils import set_session_restaurant
+            set_session_restaurant(request.session, owner.id)
+            request.session['selected_restaurant_name'] = restaurant_obj.name
+            request.session['order_type'] = 'delivery'
+            request.session['delivery_address'] = address
+            request.session['delivery_phone'] = phone
+            lat, lng = _parse_coords(request.POST.get('delivery_lat'), request.POST.get('delivery_lng'))
+            if lat is not None:
+                request.session['delivery_lat'] = lat
+                request.session['delivery_lng'] = lng
+            else:
+                request.session.pop('delivery_lat', None)
+                request.session.pop('delivery_lng', None)
+            for key in ('selected_table', 'selected_table_id', 'add_to_order_id', 'order_mode'):
+                request.session.pop(key, None)
+            return redirect('restaurant:menu')
+
+    return render(request, 'restaurant/delivery_info.html', {
+        'restaurant': restaurant_obj,
+        'delivery_address': request.session.get('delivery_address', ''),
+        'delivery_phone': request.session.get('delivery_phone', ''),
+        'delivery_lat': request.session.get('delivery_lat'),
+        'delivery_lng': request.session.get('delivery_lng'),
+    })
+
 
 def menu(request):
     """Display menu with cart functionality"""
@@ -22,12 +197,15 @@ def menu(request):
     import logging
     logger = logging.getLogger(__name__)
     
-    # Check if table is selected
-    if 'selected_table' not in request.session:
+    # Allow delivery/pickup remote orders to skip table selection
+    order_type = request.session.get('order_type', 'dine-in')
+    is_remote_order = order_type in ('delivery', 'pickup')
+
+    if 'selected_table' not in request.session and not is_remote_order:
         messages.warning(request, 'Please select your table number first.')
         return redirect('orders:select_table')
 
-    table_number = request.session['selected_table']
+    table_number = request.session.get('selected_table', '')
     
     # Get current restaurant for filtering menu
     current_restaurant = None
@@ -83,29 +261,16 @@ def menu(request):
         from restaurant.models_restaurant import Restaurant
         restaurant_obj = None
         
-        # DEBUG LOGGING
-        logger.debug(f"[MENU DEBUG] current_restaurant: {current_restaurant.username} (ID: {current_restaurant.id})")
-        
         try:
-            # Check if this user has a Restaurant object (PRO plan)
-            # Priority: branch_owner first (for branch staff), then main restaurant (for main owner)
-            restaurant_obj = Restaurant.objects.filter(
-                Q(branch_owner=current_restaurant)
-            ).first()
-            
+            # Dine-in: the chosen table's restaurant. Otherwise the owner's own restaurant
+            # (a branch owner's branch, or the main restaurant for a main owner) — the same rule
+            # the cart and checkout use, so the menu never shows dishes they would refuse.
+            table_id = request.session.get('selected_table_id')                 if request.session.get('order_type', 'dine-in') == 'dine-in' else None
+            if table_id:
+                restaurant_obj = Restaurant.objects.filter(tables__id=table_id).first()
             if not restaurant_obj:
-                # Not a branch owner, check if they own a main restaurant
-                restaurant_obj = Restaurant.objects.filter(
-                    Q(main_owner=current_restaurant),
-                    Q(is_main_restaurant=True)
-                ).first()
-            
-            # DEBUG LOGGING
-            if restaurant_obj:
-                logger.debug(f"[MENU DEBUG] Found restaurant_obj: {restaurant_obj.name} (is_main: {restaurant_obj.is_main_restaurant})")
+                restaurant_obj = Restaurant.for_owner(current_restaurant)
         except Exception as e:
-            # DEBUG LOGGING
-            logger.debug(f"[MENU DEBUG] Exception finding restaurant_obj: {e}")
             pass
         
         # Filter categories by BOTH owner field AND restaurant field
@@ -113,13 +278,15 @@ def menu(request):
             # PRO plan: filter by Restaurant object OR by User owner
             # Create filtered prefetches for subcategories and products
             # Note: SubCategory and Product inherit owner/restaurant through main_category
+            # This restaurant's menu, plus legacy categories that carry only the owner. Not
+            # "owner=…" alone: a main owner also owns his branches' categories.
             subcategory_filter = (
-                Q(main_category__restaurant=restaurant_obj) | 
-                Q(main_category__owner=current_restaurant)
+                Q(main_category__restaurant=restaurant_obj) |
+                Q(main_category__restaurant__isnull=True, main_category__owner=current_restaurant)
             )
             product_filter = (
-                Q(sub_category__main_category__restaurant=restaurant_obj) | 
-                Q(sub_category__main_category__owner=current_restaurant)
+                Q(sub_category__main_category__restaurant=restaurant_obj) |
+                Q(sub_category__main_category__restaurant__isnull=True, sub_category__main_category__owner=current_restaurant)
             )
             
             subcategories_prefetch = Prefetch(
@@ -132,16 +299,9 @@ def menu(request):
             )
             
             categories = MainCategory.objects.filter(
-                Q(restaurant=restaurant_obj) | Q(owner=current_restaurant),
+                Q(restaurant=restaurant_obj) | Q(restaurant__isnull=True, owner=current_restaurant),
                 is_active=True
             ).prefetch_related(subcategories_prefetch, products_prefetch).order_by('name')
-            
-            # DEBUG LOGGING
-            logger.debug(f"[MENU DEBUG] Categories count: {categories.count()}")
-            for cat in categories[:10]:  # Log first 10
-                cat_owner = cat.owner.username if cat.owner else 'None'
-                cat_restaurant = cat.restaurant.name if cat.restaurant else 'None'
-                logger.debug(f"[MENU DEBUG]   - {cat.name} (owner={cat_owner}, restaurant={cat_restaurant})")
             
             # For branches, show parent restaurant name instead of branch name
             if restaurant_obj.is_main_restaurant:
@@ -172,33 +332,27 @@ def menu(request):
             
             restaurant_name = current_restaurant.restaurant_name
     else:
-        # DEBUG LOGGING
-        logger.debug(f"[MENU DEBUG] current_restaurant is None! User: {request.user}, Session: {request.session.get('selected_restaurant_id')}")
-        
         # Fallback: try traditional owner filtering for staff/tied customers
         try:
             from accounts.models import get_owner_filter
             owner_filter = get_owner_filter(request.user)
             if owner_filter:
                 categories = MainCategory.objects.filter(
-                    is_active=True, 
-                    owner=owner_filter
-                ).prefetch_related('subcategories__products').order_by('name')
+                    Q(owner=owner_filter) |
+                    Q(restaurant__main_owner=owner_filter) |
+                    Q(restaurant__branch_owner=owner_filter),
+                    is_active=True,
+                ).distinct().prefetch_related('subcategories__products').order_by('name')
                 restaurant_name = owner_filter.restaurant_name
             else:
-                # NO FILTERING - This is the bug! Redirect to table selection
-                logger.debug(f"[MENU DEBUG] No owner_filter! Redirecting to table selection")
                 messages.error(request, 'Please select your restaurant and table first.')
                 return redirect('orders:select_table')
         except Exception as e:
-            # DEBUG LOGGING
-            logger.debug(f"[MENU DEBUG] Exception in fallback: {e}")
             messages.error(request, 'Unable to load menu. Please try again.')
             return redirect('orders:select_table')
     
     # Safety check - if we somehow got here without categories
     if 'categories' not in locals():
-        logger.debug(f"[MENU DEBUG] No categories variable defined!")
         messages.error(request, 'Unable to load menu. Please select your table first.')
         return redirect('orders:select_table')
 
@@ -222,13 +376,69 @@ def menu(request):
             cart_count = 0
             cart_total = 0
 
-    # FINAL DEBUG: Log what's being passed to template
-    logger.debug(f"[MENU DEBUG] Passing {categories.count()} categories to template:")
-    for cat in categories:
-        cat_owner = cat.owner.username if cat.owner else 'None'
-        cat_restaurant = cat.restaurant.name if cat.restaurant else 'None'
-        logger.debug(f"[MENU DEBUG]   Template will show: {cat.name} (owner={cat_owner}, restaurant={cat_restaurant})")
-    
+    # Pre-compute Happy Hour promotion data for all products (prevents N+1 in template)
+    if current_restaurant and 'categories' in locals():
+        _now = timezone.localtime(timezone.now())
+        _current_day = str(_now.weekday() + 1)
+        _current_time = _now.time()
+
+        # 1 query + 3 prefetch queries instead of N*3 queries per product
+        _all_promos = list(HappyHourPromotion.objects.filter(
+            owner=current_restaurant,
+            is_active=True,
+            days_of_week__contains=_current_day,
+        ).prefetch_related('products', 'main_categories', 'sub_categories')
+         .order_by('-discount_percentage'))
+
+        # Filter to time-active promotions in Python (no extra DB)
+        _active_promos = []
+        for _promo in _all_promos:
+            if _promo.start_time <= _promo.end_time:
+                if _promo.start_time <= _current_time <= _promo.end_time:
+                    _active_promos.append(_promo)
+            else:  # cross-midnight
+                if _current_time >= _promo.start_time or _current_time <= _promo.end_time:
+                    _active_promos.append(_promo)
+
+        # Build product-id → best-promotion lookup (highest discount wins)
+        _promo_by_product = {}
+        _promo_by_maincategory = {}
+        _promo_by_subcategory = {}
+        for _promo in _active_promos:
+            for _p in _promo.products.all():
+                _promo_by_product.setdefault(_p.id, _promo)
+            for _mc in _promo.main_categories.all():
+                _promo_by_maincategory.setdefault(_mc.id, _promo)
+            for _sc in _promo.sub_categories.all():
+                _promo_by_subcategory.setdefault(_sc.id, _promo)
+
+        # Force queryset evaluation and attach cached promotion data to each product
+        categories = list(categories)
+        # Products saved without a sub-category are listed under their category
+        _loose = {}
+        for _p in Product.objects.filter(
+                main_category__in=[c.id for c in categories], sub_category__isnull=True,
+                is_available=True).select_related('main_category').order_by('name'):
+            _loose.setdefault(_p.main_category_id, []).append(_p)
+        for _cat in categories:
+            _cat.loose_products = _loose.get(_cat.id, [])
+            _cat_products = [p for _subcat in _cat.subcategories.all() for p in _subcat.products.all()]
+            for _product in _cat_products + _cat.loose_products:
+                # Same rule as Product.get_active_promotion() (cart and checkout):
+                # the highest discount among product / category / sub-category promotions
+                _candidates = [x for x in (
+                    _promo_by_product.get(_product.id),
+                    _promo_by_maincategory.get(_product.main_category_id),
+                    _promo_by_subcategory.get(_product.sub_category_id) if _product.sub_category_id else None,
+                ) if x is not None]
+                _promo = max(_candidates, key=lambda x: x.discount_percentage) if _candidates else None
+                _product._active_promotion_cache = _promo
+                if _promo:
+                    _disc = _product.price * (_promo.discount_percentage / Decimal('100'))
+                    _product._calculated_price_cache = max(_product.price - _disc, Decimal('0.01'))
+                else:
+                    _product._calculated_price_cache = _product.price
+
     # Determine base template based on user role
     if request.user.is_authenticated:
         if request.user.is_cashier() or request.user.is_customer_care():
@@ -247,32 +457,55 @@ def menu(request):
         'restaurant_name': restaurant_name,
         'current_restaurant': current_restaurant,
         'base_template': base_template,
+        'order_type': order_type,
+        'is_remote_order': is_remote_order,
+        'delivery_address': request.session.get('delivery_address', ''),
     }
 
     return render(request, 'restaurant/menu.html', context)
 
 @login_required
 def owner_dashboard(request):
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         messages.error(request, 'Access denied. Owner privileges required.')
         return redirect('restaurant:home')
     
     # Get owner filter for data isolation
     from accounts.models import get_owner_filter
+    owner_filter = None
     try:
         owner_filter = get_owner_filter(request.user)
         
         # Dashboard statistics - filtered by owner
         if owner_filter:
-            total_products = Product.objects.filter(main_category__owner=owner_filter).count()
-            total_orders = Order.objects.filter(table_info__owner=owner_filter).count()
-            pending_orders = Order.objects.filter(status='pending', table_info__owner=owner_filter).count()
+            total_products = Product.objects.filter(
+                Q(main_category__owner=owner_filter) |
+                Q(main_category__restaurant__main_owner=owner_filter) |
+                Q(main_category__restaurant__branch_owner=owner_filter)
+            ).distinct().count()
+            # Combine order counts — single query with conditional aggregation instead of 2 separate counts
+            _order_counts = Order.objects.filter(
+                Q(table_info__owner=owner_filter) |
+                Q(table_info__restaurant__main_owner=owner_filter) |
+                Q(table_info__restaurant__branch_owner=owner_filter) |
+                (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner=owner_filter) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner=owner_filter)) |
+                (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner__in=managed_owner_ids(owner_filter)) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner__in=managed_owner_ids(owner_filter)))
+            ).distinct().aggregate(
+                total=Count('id'),
+                pending=Count('id', filter=Q(status='pending')),
+            )
+            total_orders   = _order_counts['total'] or 0
+            pending_orders = _order_counts['pending'] or 0
             total_staff = User.objects.filter(owner=owner_filter).exclude(role__name='customer').count()
             
             # Recent orders - filtered by owner
             recent_orders = Order.objects.filter(
-                table_info__owner=owner_filter
-            ).select_related('table_info', 'ordered_by').order_by('-created_at')[:5]
+                Q(table_info__owner=owner_filter) |
+                Q(table_info__restaurant__main_owner=owner_filter) |
+                Q(table_info__restaurant__branch_owner=owner_filter) |
+                (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner=owner_filter) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner=owner_filter)) |
+                (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner__in=managed_owner_ids(owner_filter)) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner__in=managed_owner_ids(owner_filter)))
+            ).distinct().select_related('table_info', 'ordered_by').order_by('-created_at')[:5]
         else:
             # Administrator sees all data
             total_products = Product.objects.count()
@@ -285,10 +518,19 @@ def owner_dashboard(request):
         total_products = total_orders = pending_orders = total_staff = 0
         recent_orders = Order.objects.none()
     
-    # Popular products
-    popular_products = Product.objects.annotate(
-        order_count=Count('orderitem')
-    ).order_by('-order_count')[:5]
+    # Popular products — scoped to the owner's products (admin sees all)
+    if owner_filter:
+        popular_products = Product.objects.filter(
+            Q(main_category__owner=owner_filter) |
+            Q(main_category__restaurant__main_owner=owner_filter) |
+            Q(main_category__restaurant__branch_owner=owner_filter)
+        ).distinct().annotate(
+            order_count=Count('orderitem')
+        ).order_by('-order_count')[:5]
+    else:
+        popular_products = Product.objects.annotate(
+            order_count=Count('orderitem')
+        ).order_by('-order_count')[:5]
     
     context = {
         'total_products': total_products,
@@ -302,177 +544,14 @@ def owner_dashboard(request):
     return render(request, 'restaurant/owner_dashboard.html', context)
 
 @login_required
-def manage_products(request):
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
-        messages.error(request, 'Access denied. Owner privileges required.')
-        return redirect('restaurant:home')
-    
-    # Get products with owner filtering
-    from accounts.models import get_owner_filter
-    owner_filter = get_owner_filter(request.user)
-    if owner_filter:
-        products = Product.objects.filter(main_category__owner=owner_filter).select_related('main_category', 'sub_category').order_by('-created_at')
-    else:
-        products = Product.objects.select_related('main_category', 'sub_category').order_by('-created_at')
-    
-    return render(request, 'restaurant/manage_products.html', {'products': products})
-
-@login_required
-def add_product(request):
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
-        messages.error(request, 'Access denied. Owner privileges required.')
-        return redirect('restaurant:home')
-    
-    # Get owner filter for form
-    from accounts.models import get_owner_filter
-    owner_filter = get_owner_filter(request.user)
-    
-    if request.method == 'POST':
-        form = ProductForm(request.POST, request.FILES, owner=owner_filter)
-        if form.is_valid():
-            product = form.save(commit=False)
-            # Verify the main category belongs to this owner
-            if owner_filter and product.main_category.owner != owner_filter:
-                messages.error(request, 'Access denied. Category not found.')
-                return redirect('restaurant:manage_products')
-            product.save()
-            messages.success(request, 'Product added successfully!')
-            return redirect('restaurant:manage_products')
-    else:
-        form = ProductForm(owner=owner_filter)
-    
-    return render(request, 'restaurant/add_product.html', {'form': form})
-
-@login_required
-def edit_product(request, product_id):
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
-        messages.error(request, 'Access denied. Owner privileges required.')
-        return redirect('restaurant:home')
-    
-    # Get product with owner filtering
-    from accounts.models import get_owner_filter
-    try:
-        owner_filter = get_owner_filter(request.user)
-        if owner_filter:
-            product = get_object_or_404(Product, id=product_id, main_category__owner=owner_filter)
-        else:
-            product = get_object_or_404(Product, id=product_id)
-    except Exception:
-        messages.error(request, 'Product not found or access denied.')
-        return redirect('restaurant:manage_products')
-    
-    if request.method == 'POST':
-        form = ProductForm(request.POST, request.FILES, instance=product, owner=owner_filter)
-        if form.is_valid():
-            form.save()
-            messages.success(request, 'Product updated successfully!')
-            return redirect('restaurant:manage_products')
-    else:
-        form = ProductForm(instance=product, owner=owner_filter)
-    
-    return render(request, 'restaurant/edit_product.html', {'form': form, 'product': product})
-
-@login_required
-def delete_product(request, product_id):
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
-        messages.error(request, 'Access denied. Owner privileges required.')
-        return redirect('restaurant:home')
-    
-    # Get product with owner filtering
-    from accounts.models import get_owner_filter
-    try:
-        owner_filter = get_owner_filter(request.user)
-        if owner_filter:
-            product = get_object_or_404(Product, id=product_id, main_category__owner=owner_filter)
-        else:
-            product = get_object_or_404(Product, id=product_id)
-    except Exception:
-        messages.error(request, 'Product not found or access denied.')
-        return redirect('restaurant:manage_products')
-    
-    if request.method == 'POST':
-        product.delete()
-        messages.success(request, 'Product deleted successfully!')
-        return redirect('restaurant:manage_products')
-    
-    return render(request, 'restaurant/delete_product.html', {'product': product})
-
-@login_required
-def manage_categories(request):
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
-        messages.error(request, 'Access denied. Owner privileges required.')
-        return redirect('restaurant:home')
-    
-    # Get categories with owner filtering
-    from accounts.models import get_owner_filter
-    owner_filter = get_owner_filter(request.user)
-    if owner_filter:
-        main_categories = MainCategory.objects.filter(owner=owner_filter).prefetch_related('subcategories').order_by('name')
-    else:
-        main_categories = MainCategory.objects.prefetch_related('subcategories').order_by('name')
-    
-    return render(request, 'restaurant/manage_categories.html', {'main_categories': main_categories})
-
-@login_required
-def add_category(request):
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
-        messages.error(request, 'Access denied. Owner privileges required.')
-        return redirect('restaurant:home')
-    
-    if request.method == 'POST':
-        form = MainCategoryForm(request.POST)
-        if form.is_valid():
-            # Set owner before saving
-            from accounts.models import get_owner_filter
-            owner_filter = get_owner_filter(request.user)
-            category = form.save(commit=False)
-            if owner_filter:
-                category.owner = owner_filter
-            category.save()
-            messages.success(request, 'Category added successfully!')
-            return redirect('restaurant:manage_categories')
-    else:
-        form = MainCategoryForm()
-    
-    return render(request, 'restaurant/add_category.html', {'form': form})
-
-@login_required
-def add_subcategory(request):
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
-        messages.error(request, 'Access denied. Owner privileges required.')
-        return redirect('restaurant:home')
-    
-    if request.method == 'POST':
-        form = SubCategoryForm(request.POST)
-        if form.is_valid():
-            # Verify the main category belongs to this owner
-            from accounts.models import get_owner_filter
-            owner_filter = get_owner_filter(request.user)
-            subcategory = form.save(commit=False)
-            
-            if owner_filter and subcategory.main_category.owner != owner_filter:
-                messages.error(request, 'Access denied. Category not found.')
-                return redirect('restaurant:manage_categories')
-            
-            subcategory.save()
-            messages.success(request, 'Subcategory added successfully!')
-            return redirect('restaurant:manage_categories')
-    else:
-        form = SubCategoryForm()
-        # Filter main categories by owner
-        from accounts.models import get_owner_filter
-        owner_filter = get_owner_filter(request.user)
-        if owner_filter:
-            form.fields['main_category'].queryset = MainCategory.objects.filter(owner=owner_filter)
-    
-    return render(request, 'restaurant/add_subcategory.html', {'form': form})
-
-@login_required
 def manage_staff(request):
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         messages.error(request, 'Access denied. Owner privileges required.')
         return redirect('restaurant:home')
-    
+    if not (request.user.has_feature('view_staff') or request.user.has_feature('manage_staff')):
+        messages.error(request, "You don't have permission to view staff.")
+        return redirect('restaurant:owner_dashboard')
+
     # Get staff members belonging to this owner only
     from accounts.models import get_owner_filter
     owner_filter = get_owner_filter(request.user)
@@ -484,13 +563,19 @@ def manage_staff(request):
     return render(request, 'restaurant/manage_staff.html', {'staff_members': staff_members})
 
 @login_required
+@transaction.atomic
 def add_staff(request):
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         if request.headers.get('Content-Type') == 'application/json':
             return JsonResponse({'success': False, 'message': 'Access denied. Owner privileges required.'})
         messages.error(request, 'Access denied. Owner privileges required.')
         return redirect('restaurant:home')
-    
+    if not request.user.has_feature('manage_staff'):
+        if request.headers.get('Content-Type') == 'application/json':
+            return JsonResponse({'success': False, 'message': 'Access denied'}, status=403)
+        messages.error(request, "You don't have permission to manage staff.")
+        return redirect('restaurant:owner_dashboard')
+
     if request.method == 'POST':
         # Handle AJAX request from owner dashboard
         if request.headers.get('Content-Type') == 'application/json':
@@ -512,10 +597,15 @@ def add_staff(request):
                 if User.objects.filter(email=data['email']).exists():
                     return JsonResponse({'success': False, 'message': 'Email already exists'})
                 
-                # Validate role (owner can only add kitchen and customer_care)
-                allowed_roles = ['kitchen', 'customer_care']
-                if data['role'] not in allowed_roles:
-                    return JsonResponse({'success': False, 'message': 'Invalid role. Owner can only add Kitchen Staff or Customer Care.'})
+                # Validate role - owners can add staff roles only (not other owners)
+                staff_roles = ['manager', 'kitchen', 'bar', 'cashier', 'buffet', 'service', 'customer_care', 'customer']
+                owner_roles = ['main_owner', 'branch_owner', 'owner', 'administrator']
+                
+                if data['role'] in owner_roles:
+                    return JsonResponse({'success': False, 'message': 'Cannot create owner or administrator roles through this interface. Use Admin Panel.'})
+                
+                if data['role'] not in staff_roles:
+                    return JsonResponse({'success': False, 'message': 'Invalid role. Only staff roles can be added (kitchen, bar, cashier, buffet, service, customer care).'})
                 
                 # Get the role object
                 try:
@@ -562,86 +652,21 @@ def add_staff(request):
             user.save()
             messages.success(request, f'{user.get_full_name()} added as {user.role.get_name_display()}!')
             return redirect('restaurant:manage_staff')
+        else:
+            messages.error(request, 'Invalid form submission. Please use the dashboard form.')
+            return redirect('restaurant:owner_dashboard')
     else:
-        form = StaffForm()
-    
-    return render(request, 'restaurant/add_staff.html', {'form': form})
-
-@login_required
-def view_orders(request):
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
-        messages.error(request, 'Access denied. Owner privileges required.')
-        return redirect('restaurant:home')
-    
-    status_filter = request.GET.get('status', 'all')
-    
-    # Get orders with owner filtering
-    from accounts.models import get_owner_filter
-    owner_filter = get_owner_filter(request.user)
-    if owner_filter:
-        orders = Order.objects.filter(table_info__owner=owner_filter).select_related('table_info', 'ordered_by', 'confirmed_by').order_by('-created_at')
-    else:
-        orders = Order.objects.select_related('table_info', 'ordered_by', 'confirmed_by').order_by('-created_at')
-    
-    if status_filter != 'all':
-        orders = orders.filter(status=status_filter)
-    
-    context = {
-        'orders': orders,
-        'status_filter': status_filter,
-        'status_choices': Order.STATUS_CHOICES,
-    }
-    
-    return render(request, 'restaurant/view_orders.html', context)
-
-@login_required
-def manage_tables(request):
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
-        messages.error(request, 'Access denied. Owner privileges required.')
-        return redirect('restaurant:home')
-    
-    # Get tables with owner filtering
-    from accounts.models import get_owner_filter
-    owner_filter = get_owner_filter(request.user)
-    if owner_filter:
-        tables = TableInfo.objects.filter(owner=owner_filter).order_by('tbl_no')
-    else:
-        tables = TableInfo.objects.order_by('tbl_no')
-    
-    return render(request, 'restaurant/manage_tables.html', {'tables': tables})
-
-@login_required
-def add_table(request):
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
-        messages.error(request, 'Access denied. Owner privileges required.')
-        return redirect('restaurant:home')
-    
-    if request.method == 'POST':
-        form = TableForm(request.POST)
-        if form.is_valid():
-            # Set owner before saving
-            from accounts.models import get_owner_filter
-            owner_filter = get_owner_filter(request.user)
-            table = form.save(commit=False)
-            if owner_filter:
-                table.owner = owner_filter
-            table.save()
-            messages.success(request, 'Table added successfully!')
-            return redirect('restaurant:manage_tables')
-    else:
-        form = TableForm()
-    
-    return render(request, 'restaurant/add_table.html', {'form': form})
-
-
-# Happy Hour Management Views
+        return redirect('restaurant:owner_dashboard')
 @login_required
 def manage_promotions(request):
     """View all Happy Hour promotions for the current owner"""
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         messages.error(request, 'Access denied. Owner privileges required.')
         return redirect('restaurant:home')
-    
+    if not (request.user.has_feature('view_promotions') or request.user.has_feature('add_promotions') or request.user.has_feature('manage_promotions')):
+        messages.error(request, "You don't have permission to view promotions.")
+        return redirect('restaurant:owner_dashboard')
+
     # Import restaurant context utilities
     from admin_panel.restaurant_utils import get_restaurant_context
     
@@ -662,6 +687,10 @@ def manage_promotions(request):
         try:
             from restaurant.models_restaurant import Restaurant
             target_restaurant = Restaurant.objects.get(id=restaurant_filter)
+            # Security: verify user has access to this restaurant
+            if not request.user.is_administrator():
+                if not restaurant_context['accessible_restaurants'].filter(id=target_restaurant.id).exists():
+                    target_restaurant = None
         except Restaurant.DoesNotExist:
             target_restaurant = None
     elif current_restaurant and not view_all_restaurants:
@@ -711,17 +740,18 @@ def manage_promotions(request):
         elif status_filter == 'inactive':
             promotions = promotions.filter(is_active=False)
     
-    # Calculate real-time statistics for dashboard
-    total_promotions = promotions.count()
-    active_promotions = promotions.filter(is_active=True).count()
-    currently_running = len([p for p in promotions if p.is_currently_active()])
+    # Calculate real-time statistics — evaluate queryset once (3→1 query)
+    _promotions_list = list(promotions)
+    total_promotions = len(_promotions_list)
+    active_promotions = sum(1 for p in _promotions_list if p.is_active)
+    currently_running = sum(1 for p in _promotions_list if p.is_currently_active())
     
     # Pagination
     try:
         per_page = int(request.GET.get('per_page', 5))
     except (ValueError, TypeError):
         per_page = 5
-    paginator = Paginator(promotions, per_page)
+    paginator = Paginator(_promotions_list, per_page)
     page_number = request.GET.get('page')
     page_obj = paginator.get_page(page_number)
     
@@ -738,12 +768,16 @@ def manage_promotions(request):
 
 
 @login_required
+@transaction.atomic
 def add_promotion(request):
     """Add a new Happy Hour promotion"""
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         messages.error(request, 'Access denied. Owner privileges required.')
         return redirect('restaurant:home')
-    
+    if not (request.user.has_feature('add_promotions') or request.user.has_feature('manage_promotions')):
+        messages.error(request, "You don't have permission to add promotions.")
+        return redirect('restaurant:manage_promotions')
+
     # Import restaurant context utilities
     from admin_panel.restaurant_utils import get_restaurant_context
     
@@ -818,12 +852,16 @@ def add_promotion(request):
 
 
 @login_required
+@transaction.atomic
 def edit_promotion(request, promotion_id):
     """Edit an existing Happy Hour promotion"""
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         messages.error(request, 'Access denied. Owner privileges required.')
         return redirect('restaurant:home')
-    
+    if not request.user.has_feature('manage_promotions'):
+        messages.error(request, "You don't have permission to manage promotions.")
+        return redirect('restaurant:manage_promotions')
+
     # Import restaurant context utilities
     from admin_panel.restaurant_utils import get_restaurant_context
     
@@ -943,10 +981,13 @@ def edit_promotion(request, promotion_id):
 @login_required
 def delete_promotion(request, promotion_id):
     """Delete a Happy Hour promotion"""
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         messages.error(request, 'Access denied. Owner privileges required.')
         return redirect('restaurant:home')
-    
+    if not request.user.has_feature('manage_promotions'):
+        messages.error(request, "You don't have permission to manage promotions.")
+        return redirect('restaurant:manage_promotions')
+
     # Import restaurant context utilities
     from admin_panel.restaurant_utils import get_restaurant_context
     
@@ -987,7 +1028,7 @@ def delete_promotion(request, promotion_id):
 @login_required
 def get_restaurant_products(request):
     """Get products, categories, and subcategories for a specific restaurant (AJAX endpoint)"""
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         return JsonResponse({'success': False, 'message': 'Access denied'})
     
     try:
@@ -998,9 +1039,17 @@ def get_restaurant_products(request):
         
         # Import Restaurant model
         from restaurant.models import Restaurant
+        from admin_panel.restaurant_utils import get_restaurant_context as _get_ctx
         
         # Get restaurant and determine owner
         restaurant = get_object_or_404(Restaurant, id=restaurant_id)
+        
+        # Security: verify user has access to this restaurant
+        if not request.user.is_administrator():
+            _session_rid = request.session.get('selected_restaurant_id')
+            _ctx = _get_ctx(request.user, _session_rid, request)
+            if not _ctx['accessible_restaurants'].filter(id=restaurant.id).exists():
+                return JsonResponse({'success': False, 'message': 'Access denied'})
         
         if restaurant.is_main_restaurant:
             owner = restaurant.main_owner
@@ -1008,9 +1057,21 @@ def get_restaurant_products(request):
             owner = restaurant.branch_owner or restaurant.main_owner
         
         # Get products, main categories, and subcategories for this owner
-        products = Product.objects.filter(main_category__owner=owner).values('id', 'name')
-        main_categories = MainCategory.objects.filter(owner=owner).values('id', 'name')
-        sub_categories = SubCategory.objects.filter(main_category__owner=owner).values('id', 'name')
+        products = Product.objects.filter(
+            Q(main_category__owner=owner) |
+            Q(main_category__restaurant__main_owner=owner) |
+            Q(main_category__restaurant__branch_owner=owner)
+        ).distinct().values('id', 'name')
+        main_categories = MainCategory.objects.filter(
+            Q(owner=owner) |
+            Q(restaurant__main_owner=owner) |
+            Q(restaurant__branch_owner=owner)
+        ).distinct().values('id', 'name')
+        sub_categories = SubCategory.objects.filter(
+            Q(main_category__owner=owner) |
+            Q(main_category__restaurant__main_owner=owner) |
+            Q(main_category__restaurant__branch_owner=owner)
+        ).distinct().values('id', 'name')
         
         return JsonResponse({
             'success': True,
@@ -1027,9 +1088,11 @@ def get_restaurant_products(request):
 @login_required 
 def toggle_promotion(request, promotion_id):
     """Toggle promotion active/inactive status via AJAX"""
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         return JsonResponse({'success': False, 'message': 'Access denied.'})
-    
+    if not request.user.has_feature('manage_promotions'):
+        return JsonResponse({'success': False, 'message': 'Access denied'}, status=403)
+
     # Import restaurant context utilities
     from admin_panel.restaurant_utils import get_restaurant_context
     
@@ -1065,10 +1128,13 @@ def toggle_promotion(request, promotion_id):
 @login_required
 def promotion_preview(request, promotion_id):
     """Preview promotion details and affected products"""
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         messages.error(request, 'Access denied. Owner privileges required.')
         return redirect('restaurant:home')
-    
+    if not (request.user.has_feature('view_promotions') or request.user.has_feature('add_promotions') or request.user.has_feature('manage_promotions')):
+        messages.error(request, "You don't have permission to view promotions.")
+        return redirect('restaurant:home')
+
     from accounts.models import get_owner_filter
     owner_filter = get_owner_filter(request.user)
     
@@ -1080,13 +1146,19 @@ def promotion_preview(request, promotion_id):
         Q(pk__in=promotion.products.all()) |
         Q(main_category__in=promotion.main_categories.all()) |
         Q(sub_category__in=promotion.sub_categories.all()),
-        main_category__owner=owner_filter
+        Q(main_category__owner=owner_filter) |
+        Q(main_category__restaurant__main_owner=owner_filter) |
+        Q(main_category__restaurant__branch_owner=owner_filter)
     ).distinct().select_related('main_category', 'sub_category')
     
+    from admin_panel.restaurant_utils import get_restaurant_context as _grc
+    _rc = _grc(request.user, request.session.get('selected_restaurant_id'), request)
+
     context = {
         'promotion': promotion,
         'affected_products': affected_products,
         'affected_count': affected_products.count(),
+        **_rc,
     }
     
     return render(request, 'restaurant/promotion_preview.html', context)
@@ -1105,9 +1177,12 @@ from datetime import datetime, timedelta
 @login_required
 def manage_events(request):
     """List all events for the restaurant owner"""
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         messages.error(request, 'Access denied. Owner privileges required.')
         return redirect('restaurant:home')
+    if not (request.user.has_feature('view_events') or request.user.has_feature('add_events') or request.user.has_feature('manage_events')):
+        messages.error(request, "You don't have permission to view events.")
+        return redirect('restaurant:owner_dashboard')
     
     from accounts.models import get_owner_filter
     owner_filter = get_owner_filter(request.user)
@@ -1116,7 +1191,7 @@ def manage_events(request):
     from .models_restaurant import Restaurant
     from django.db.models import Q as DBQ
     restaurant = Restaurant.objects.filter(
-        DBQ(main_owner=owner_filter) | DBQ(branch_owner=request.user)
+        DBQ(main_owner=owner_filter) | DBQ(branch_owner=owner_filter)
     ).first()
     currency_symbol = restaurant.get_currency_symbol() if restaurant else '$'
     
@@ -1144,7 +1219,8 @@ def manage_events(request):
         )
     
     # Date filters
-    today = timezone.now().date()
+    from django.utils.timezone import localtime
+    today = localtime(timezone.now()).date()
     if date_filter == 'today':
         events = events.filter(event_date=today)
     elif date_filter == 'week':
@@ -1161,16 +1237,21 @@ def manage_events(request):
     # Calculate summary statistics
     all_events = Event.objects.filter(owner=owner_filter)
     
-    # Fully paid events - total amount from completed payments
+    # Fully paid events
     fully_paid_events = all_events.filter(payment_status='fully_paid')
     paid_amount = fully_paid_events.aggregate(total=Sum('amount_paid'))['total'] or 0
-    
+
     # Unpaid events - total balance due
     unpaid_events_list = all_events.filter(payment_status='unpaid').exclude(status='cancelled')
     unpaid_amount = sum(event.price_per_pax * event.total_pax for event in unpaid_events_list)
-    
-    # Total revenue: sum of paid + unpaid (total potential revenue)
-    total_revenue = paid_amount + unpaid_amount
+
+    # Partially-paid / deposit-paid events also contribute to total potential revenue
+    partial_events = all_events.filter(
+        payment_status__in=['partially_paid', 'deposit_paid']
+    ).exclude(status='cancelled')
+    partial_revenue = sum(event.price_per_pax * event.total_pax for event in partial_events)
+
+    total_revenue = paid_amount + unpaid_amount + partial_revenue
     
     # Pending payments: sum of balance due for events not fully paid or cancelled
     from django.db.models import F
@@ -1195,6 +1276,9 @@ def manage_events(request):
     page_number = request.GET.get('page')
     events_page = paginator.get_page(page_number)
     
+    from admin_panel.restaurant_utils import get_restaurant_context as _grc
+    _rc = _grc(request.user, request.session.get('selected_restaurant_id'), request)
+
     context = {
         'events': events_page,
         'summary': summary,
@@ -1205,18 +1289,23 @@ def manage_events(request):
         'event_types': Event.EVENT_TYPE_CHOICES,
         'status_choices': Event.EVENT_STATUS_CHOICES,
         'currency_symbol': currency_symbol,
+        **_rc,
     }
-    
+
     return render(request, 'restaurant/manage_events.html', context)
 
 
 @login_required
+@transaction.atomic
 def add_event(request):
     """Add a new event"""
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         messages.error(request, 'Access denied. Owner privileges required.')
         return redirect('restaurant:home')
-    
+    if not (request.user.has_feature('add_events') or request.user.has_feature('manage_events')):
+        messages.error(request, "You don't have permission to add events.")
+        return redirect('restaurant:manage_events')
+
     from accounts.models import get_owner_filter
     owner_filter = get_owner_filter(request.user)
     
@@ -1224,7 +1313,7 @@ def add_event(request):
     from .models_restaurant import Restaurant
     from django.db.models import Q as DBQ
     restaurant = Restaurant.objects.filter(
-        DBQ(main_owner=owner_filter) | DBQ(branch_owner=request.user)
+        DBQ(main_owner=owner_filter) | DBQ(branch_owner=owner_filter)
     ).first()
     currency_symbol = restaurant.get_currency_symbol() if restaurant else '$'
     
@@ -1240,22 +1329,30 @@ def add_event(request):
     else:
         form = EventForm()
     
+    from admin_panel.restaurant_utils import get_restaurant_context as _grc
+    _rc = _grc(request.user, request.session.get('selected_restaurant_id'), request)
+
     context = {
         'form': form,
         'action': 'Add',
         'currency_symbol': currency_symbol,
+        **_rc,
     }
     
     return render(request, 'restaurant/event_form.html', context)
 
 
 @login_required
+@transaction.atomic
 def edit_event(request, event_id):
     """Edit an existing event"""
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         messages.error(request, 'Access denied. Owner privileges required.')
         return redirect('restaurant:home')
-    
+    if not request.user.has_feature('manage_events'):
+        messages.error(request, "You don't have permission to manage events.")
+        return redirect('restaurant:manage_events')
+
     from accounts.models import get_owner_filter
     owner_filter = get_owner_filter(request.user)
     
@@ -1265,7 +1362,7 @@ def edit_event(request, event_id):
     from .models_restaurant import Restaurant
     from django.db.models import Q as DBQ
     restaurant = Restaurant.objects.filter(
-        DBQ(main_owner=owner_filter) | DBQ(branch_owner=request.user)
+        DBQ(main_owner=owner_filter) | DBQ(branch_owner=owner_filter)
     ).first()
     currency_symbol = restaurant.get_currency_symbol() if restaurant else '$'
     
@@ -1278,11 +1375,15 @@ def edit_event(request, event_id):
     else:
         form = EventForm(instance=event)
     
+    from admin_panel.restaurant_utils import get_restaurant_context as _grc
+    _rc = _grc(request.user, request.session.get('selected_restaurant_id'), request)
+
     context = {
         'form': form,
         'event': event,
         'action': 'Edit',
         'currency_symbol': currency_symbol,
+        **_rc,
     }
     
     return render(request, 'restaurant/event_form.html', context)
@@ -1291,10 +1392,13 @@ def edit_event(request, event_id):
 @login_required
 def view_event(request, event_id):
     """View event details"""
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         messages.error(request, 'Access denied. Owner privileges required.')
         return redirect('restaurant:home')
-    
+    if not (request.user.has_feature('view_events') or request.user.has_feature('add_events') or request.user.has_feature('manage_events')):
+        messages.error(request, 'Access denied.')
+        return redirect('restaurant:home')
+
     from accounts.models import get_owner_filter
     owner_filter = get_owner_filter(request.user)
     
@@ -1304,24 +1408,31 @@ def view_event(request, event_id):
     from .models_restaurant import Restaurant
     from django.db.models import Q as DBQ
     restaurant = Restaurant.objects.filter(
-        DBQ(main_owner=owner_filter) | DBQ(branch_owner=request.user)
+        DBQ(main_owner=owner_filter) | DBQ(branch_owner=owner_filter)
     ).first()
     currency_symbol = restaurant.get_currency_symbol() if restaurant else '$'
     
+    from admin_panel.restaurant_utils import get_restaurant_context as _grc
+    _rc = _grc(request.user, request.session.get('selected_restaurant_id'), request)
+
     context = {
         'event': event,
         'currency_symbol': currency_symbol,
+        **_rc,
     }
     
     return render(request, 'restaurant/event_detail.html', context)
 
 
 @login_required
+@require_POST
 def delete_event(request, event_id):
     """Delete an event"""
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         return JsonResponse({'success': False, 'message': 'Access denied.'})
-    
+    if not request.user.has_feature('manage_events'):
+        return JsonResponse({'success': False, 'message': 'Access denied'}, status=403)
+
     from accounts.models import get_owner_filter
     owner_filter = get_owner_filter(request.user)
     
@@ -1348,9 +1459,11 @@ def delete_event(request, event_id):
 @login_required
 def update_event_status(request, event_id):
     """Update event status via AJAX"""
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         return JsonResponse({'success': False, 'message': 'Access denied.'})
-    
+    if not request.user.has_feature('manage_events'):
+        return JsonResponse({'success': False, 'message': 'Access denied.'}, status=403)
+
     if request.method != 'POST':
         return JsonResponse({'success': False, 'message': 'Invalid request method.'})
     
@@ -1384,24 +1497,28 @@ def update_event_status(request, event_id):
 @login_required
 def event_reports(request):
     """Event reports and analytics"""
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         messages.error(request, 'Access denied. Owner privileges required.')
         return redirect('restaurant:home')
-    
+    if not (request.user.has_feature('view_events') or request.user.has_feature('add_events') or request.user.has_feature('manage_events')):
+        messages.error(request, 'Access denied.')
+        return redirect('restaurant:home')
+
     from accounts.models import get_owner_filter
     owner_filter = get_owner_filter(request.user)
-    
+
     # Get restaurant for currency
     from .models_restaurant import Restaurant
     from django.db.models import Q as DBQ
     restaurant = Restaurant.objects.filter(
-        DBQ(main_owner=owner_filter) | DBQ(branch_owner=request.user)
+        DBQ(main_owner=owner_filter) | DBQ(branch_owner=owner_filter)
     ).first()
     currency_symbol = restaurant.get_currency_symbol() if restaurant else '$'
-    
+
     # Date range filter
+    from django.utils.timezone import localtime
     period = request.GET.get('period', 'month')
-    today = timezone.now().date()
+    today = localtime(timezone.now()).date()
     
     if period == 'week':
         start_date = today - timedelta(days=7)
@@ -1476,6 +1593,9 @@ def event_reports(request):
     # Check if this is an embedded request
     embed = request.GET.get('embed', '0') == '1'
     
+    from admin_panel.restaurant_utils import get_restaurant_context as _grc
+    _rc = _grc(request.user, request.session.get('selected_restaurant_id'), request)
+
     context = {
         'stats': stats,
         'events_by_type': events_by_type,
@@ -1489,6 +1609,7 @@ def event_reports(request):
         'status_choices': dict(Event.EVENT_STATUS_CHOICES),
         'embed': embed,
         'currency_symbol': currency_symbol,
+        **_rc,
     }
     
     # Use a simpler template for embedded mode
@@ -1497,14 +1618,17 @@ def event_reports(request):
 
 
 @login_required
+@transaction.atomic
 def record_event_payment(request, event_id):
     """Record a payment for an event"""
     import logging
     logger = logging.getLogger(__name__)
-    
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         return JsonResponse({'success': False, 'message': 'Access denied.'})
-    
+    if not request.user.has_feature('manage_events'):
+        return JsonResponse({'success': False, 'message': 'Access denied.'}, status=403)
+
     if request.method != 'POST':
         return JsonResponse({'success': False, 'message': 'Invalid request method.'})
     
@@ -1521,7 +1645,13 @@ def record_event_payment(request, event_id):
             logger.error(f"JSON decode error: {str(e)}")
             return JsonResponse({'success': False, 'message': 'Invalid JSON data.'})
             
-        payment_amount = Decimal(str(data.get('amount', 0)))
+        from decimal import InvalidOperation
+        try:
+            payment_amount = Decimal(str(data.get('amount', 0)))
+        except (InvalidOperation, ValueError, TypeError):
+            return JsonResponse({'success': False, 'message': 'Invalid payment amount. Please enter a valid number.'})
+        if not payment_amount.is_finite():  # NaN / Infinity
+            return JsonResponse({'success': False, 'message': 'Invalid payment amount. Please enter a valid number.'})
         is_deposit = data.get('is_deposit', False)
         
         logger.info(f"Recording payment: Event {event_id}, Amount {payment_amount}, Is Deposit {is_deposit}")
@@ -1529,8 +1659,14 @@ def record_event_payment(request, event_id):
         if payment_amount <= 0:
             return JsonResponse({'success': False, 'message': 'Invalid payment amount.'})
         
-        # Update payment amounts
-        event.amount_paid += payment_amount
+        # Update payment amounts — guard against overpayment
+        new_total = event.amount_paid + payment_amount
+        if new_total > event.total_amount:
+            return JsonResponse({
+                'success': False,
+                'message': f'Payment would exceed total event cost ({event.total_amount}).'
+            })
+        event.amount_paid = new_total
         
         if is_deposit and event.deposit_amount == 0:
             event.deposit_amount = payment_amount
@@ -1553,10 +1689,10 @@ def record_event_payment(request, event_id):
         return JsonResponse({'success': False, 'message': 'Event not found.'})
     except (ValueError, TypeError) as e:
         logger.error(f"Payment error: {str(e)}")
-        return JsonResponse({'success': False, 'message': f'Invalid payment amount: {str(e)}'})
+        return JsonResponse({'success': False, 'message': 'Invalid payment amount. Please enter a valid number.'})
     except Exception as e:
         logger.error(f"Unexpected error recording payment: {str(e)}")
-        return JsonResponse({'success': False, 'message': f'Error: {str(e)}'})
+        return JsonResponse({'success': False, 'message': 'An error occurred while recording the payment.'}, status=500)
 
 
 @login_required
@@ -1564,10 +1700,12 @@ def approve_event_payment(request, event_id):
     """Approve/confirm an event payment"""
     if request.method != 'POST':
         return JsonResponse({'success': False, 'message': 'Invalid request method'})
-    
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         return JsonResponse({'success': False, 'message': 'Access denied'}, status=403)
-    
+    if not request.user.has_feature('manage_events'):
+        return JsonResponse({'success': False, 'message': 'Access denied.'}, status=403)
+
     from accounts.models import get_owner_filter
     owner_filter = get_owner_filter(request.user)
     
@@ -1596,7 +1734,8 @@ def approve_event_payment(request, event_id):
     except Event.DoesNotExist:
         return JsonResponse({'success': False, 'message': 'Event not found.'})
     except Exception as e:
-        return JsonResponse({'success': False, 'message': f'Error approving payment: {str(e)}'})
+        logger.error(f"Error approving event payment: {str(e)}")
+        return JsonResponse({'success': False, 'message': 'An error occurred while approving the payment.'}, status=500)
 
 
 @login_required
@@ -1604,8 +1743,10 @@ def export_events_csv(request):
     """Export events to CSV"""
     import csv
     from django.http import HttpResponse
-    
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
+        return HttpResponse('Access denied', status=403)
+    if not (request.user.has_feature('view_events') or request.user.has_feature('add_events') or request.user.has_feature('manage_events')):
         return HttpResponse('Access denied', status=403)
     
     from accounts.models import get_owner_filter
@@ -1615,7 +1756,7 @@ def export_events_csv(request):
     from .models_restaurant import Restaurant
     from django.db.models import Q as DBQ
     restaurant = Restaurant.objects.filter(
-        DBQ(main_owner=owner_filter) | DBQ(branch_owner=request.user)
+        DBQ(main_owner=owner_filter) | DBQ(branch_owner=owner_filter)
     ).first()
     currency_symbol = restaurant.get_currency_symbol() if restaurant else '$'
     
@@ -1643,7 +1784,8 @@ def export_events_csv(request):
         )
     
     # Date filters
-    today = timezone.now().date()
+    from django.utils.timezone import localtime
+    today = localtime(timezone.now()).date()
     if date_filter == 'today':
         events = events.filter(event_date=today)
     elif date_filter == 'week':
@@ -1684,19 +1826,19 @@ def export_events_csv(request):
             event.event_date.strftime('%Y-%m-%d'),
             event.start_time.strftime('%H:%M') if event.start_time else '',
             event.end_time.strftime('%H:%M') if event.end_time else '',
-            event.title,
+            _safe_csv(event.title),
             event.get_event_type_display(),
             event.total_pax,
             f'{currency_symbol}{event.price_per_pax}',
             f'{currency_symbol}{event.total_amount}',
             f'{currency_symbol}{event.amount_paid}',
             f'{currency_symbol}{event.balance_due}',
-            event.contact_name,
-            event.contact_phone,
-            event.contact_email or '',
+            _safe_csv(event.contact_name),
+            _safe_csv(event.contact_phone),
+            _safe_csv(event.contact_email or ''),
             event.get_status_display(),
             event.get_payment_status_display(),
-            event.description or '',
+            _safe_csv(event.description or ''),
             event.created_at.strftime('%Y-%m-%d %H:%M')
         ])
     
@@ -1721,10 +1863,12 @@ def export_events_pdf(request):
     from reportlab.lib.units import inch
     from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
     from io import BytesIO
-    
-    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner()):
+
+    if not (request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner() or request.user.is_manager()):
         return HttpResponse('Access denied', status=403)
-    
+    if not (request.user.has_feature('view_events') or request.user.has_feature('add_events') or request.user.has_feature('manage_events')):
+        return HttpResponse('Access denied', status=403)
+
     from accounts.models import get_owner_filter
     owner_filter = get_owner_filter(request.user)
     
@@ -1732,7 +1876,7 @@ def export_events_pdf(request):
     from .models_restaurant import Restaurant
     from django.db.models import Q as DBQ
     restaurant = Restaurant.objects.filter(
-        DBQ(main_owner=owner_filter) | DBQ(branch_owner=request.user)
+        DBQ(main_owner=owner_filter) | DBQ(branch_owner=owner_filter)
     ).first()
     currency_symbol = restaurant.get_currency_symbol() if restaurant else '$'
     restaurant_name = restaurant.name if restaurant else 'Restaurant'
@@ -1761,7 +1905,8 @@ def export_events_pdf(request):
         )
     
     # Date filters
-    today = timezone.now().date()
+    from django.utils.timezone import localtime
+    today = localtime(timezone.now()).date()
     if date_filter == 'today':
         events = events.filter(event_date=today)
     elif date_filter == 'week':

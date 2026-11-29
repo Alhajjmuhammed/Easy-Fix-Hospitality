@@ -1,738 +1,1027 @@
 {% extends 'base.html' %}
+{% load i18n %}
+{% load restaurant_tags %}
+{% load marketplace_link %}{# EasyFix Marketplace add-on #}
 
-{% block title %}Kitchen Dashboard{% endblock %}
+{% block title %}{% translate "Kitchen Dashboard" %} - {{ user.restaurant_name|default:_("Restaurant System") }}{% endblock %}
 
 {% block extra_css %}
 <style>
-    .dashboard-stats {
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        color: white;
-        border-radius: 0.5rem;
-        padding: 1.5rem;
-        margin-bottom: 2rem;
+/* ═══════════════════════════════════════════════════════════════════════════
+   KDS — Kitchen Display System  |  Light theme, clean & professional
+   ═══════════════════════════════════════════════════════════════════════════ */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+
+:root {
+    --c-pending:   #f59e0b;
+    --c-confirmed: #3b82f6;
+    --c-preparing: #f97316;
+    --c-ready:     #22c55e;
+    --c-served:    #8b5cf6;
+
+    --bg:       #f0f4f8;
+    --surface:  #ffffff;
+    --surface2: #f8fafc;
+    --border:   #e2e8f0;
+    --text:     #1e293b;
+    --muted:    #64748b;
+    --r:        14px;
+}
+
+/* ── Strip ALL base-template chrome on kitchen page ─────────────────────── */
+nav.navbar, nav.navbar-expand-lg { display:none !important; }
+footer.footer { display:none !important; }
+/* Override Bootstrap container — must be wider than any .container breakpoint */
+body > *,
+main, main.container, .container, .container-fluid,
+main.container.my-4 {
+    max-width: 100% !important;
+    width: 100% !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+}
+body { padding-top:0 !important; margin-top:0 !important; overflow-x:hidden; }
+
+/* ── Reset & base ───────────────────────────────────────────────────────── */
+.kds * { box-sizing: border-box; }
+.kds *:not(i):not([class*="fa-"]):not(.fa):not(.fas):not(.far):not(.fab) { font-family: 'Inter', system-ui, sans-serif; }  /* icons keep their own font */
+/* padding-bottom reserves space for the fixed bottom bar (~130px without icons) */
+.kds { background: var(--bg); min-height: 100vh; padding-bottom: 140px; width:100%; }
+@keyframes livepulse { 0%,100% { box-shadow:0 0 0 0 rgba(34,197,94,.5); } 60% { box-shadow:0 0 0 8px rgba(34,197,94,0); } }
+@keyframes spin    { to { transform:rotate(360deg); } }
+@keyframes fadein  { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+
+/* ── Info bar (now at very bottom of the fixed panel) ───────────────────── */
+.kds-bar {
+    background: #ffffff;
+    border-top: 1px solid var(--border);
+    padding: .6rem 1.5rem;
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+}
+.kds-bar-left  { display:flex; align-items:center; gap:.85rem; }
+.kds-bar-right { display:flex; align-items:center; gap:.65rem; flex-wrap:wrap; }
+
+.kds-live-dot {
+    width:10px; height:10px; border-radius:50%;
+    background:#22c55e; flex-shrink:0;
+    animation: livepulse 2s infinite;
+}
+.kds-name  { font-size:1.1rem; font-weight:800; color:var(--text); letter-spacing:-.02em; }
+.kds-sub   { font-size:.75rem; color:var(--muted); margin-top:.1rem; }
+.kds-live-badge {
+    background:#dcfce7; border:1px solid #86efac;
+    color:#166534; border-radius:4px; padding:.25rem .75rem;
+    font-size:.65rem; font-weight:800; letter-spacing:.1em; text-transform:uppercase;
+}
+
+/* always-visible 15s refresh pill */
+.kds-refresh-pill {
+    background: #eff6ff; border:1px solid #bfdbfe;
+    color: #1d4ed8; border-radius:4px; padding:.28rem .9rem;
+    font-size:.75rem; font-weight:700; display:flex; align-items:center; gap:.45rem;
+}
+.kds-refresh-pill.reconnecting {
+    background:#fff7ed; border-color:#fed7aa; color:#c2410c;
+}
+.kds-refresh-num { font-variant-numeric:tabular-nums; font-weight:900; font-size:.85rem; }
+
+.kds-report-btn {
+    background:#f1f5f9; border:1px solid var(--border);
+    color:var(--text); border-radius:4px; padding:.4rem 1rem;
+    font-size:.8rem; font-weight:600; text-decoration:none;
+    display:flex; align-items:center; gap:.45rem;
+    transition: background .2s;
+}
+.kds-report-btn:hover { background:#e2e8f0; color:var(--text); }
+
+/* ── Stage selector ─────────────────────────────────────────────────────── */
+.kds-stages-wrap { padding: .9rem 1.25rem .9rem; }
+.kds-stages {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: .65rem;
+}
+.kds-stage {
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: var(--r);
+    padding: 1.1rem .5rem .9rem;
+    cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: .3rem;
+    position: relative; overflow: hidden;
+    transition: transform .2s, box-shadow .2s, border-color .2s, background .2s;
+    text-align: center;
+}
+.kds-stage:hover { transform:translateY(-2px); border-color:var(--sc); box-shadow:0 4px 16px rgba(0,0,0,.1); }
+.kds-stage.active {
+    border-color: var(--sc);
+    background: var(--sc);
+    box-shadow: 0 6px 24px rgba(0,0,0,.15);
+    transform: translateY(-3px);
+}
+
+.kds-stage.s-pending   { --sc: var(--c-pending);   }
+.kds-stage.s-confirmed { --sc: var(--c-confirmed);  }
+.kds-stage.s-preparing { --sc: var(--c-preparing);  }
+.kds-stage.s-ready     { --sc: var(--c-ready);      }
+.kds-stage.s-served    { --sc: var(--c-served);     }
+
+.kds-stage-icon {
+    width:36px; height:36px; border-radius:50%;
+    background: rgba(0,0,0,.06);
+    display:flex; align-items:center; justify-content:center;
+    font-size:.95rem; color: var(--sc);
+    position:relative; z-index:1;
+}
+.kds-stage.active .kds-stage-icon { background:rgba(255,255,255,.25); color:#fff; }
+
+.kds-stage-num {
+    font-size:2.2rem; font-weight:900; line-height:1;
+    color: var(--sc); position:relative; z-index:1;
+    transition: transform .2s;
+}
+.kds-stage.active .kds-stage-num { color:#fff; transform:scale(1.1); }
+
+.kds-stage-lbl {
+    font-size:.62rem; font-weight:700; text-transform:uppercase; letter-spacing:.1em;
+    color: var(--muted); position:relative; z-index:1;
+}
+.kds-stage.active .kds-stage-lbl { color:rgba(255,255,255,.85); }
+
+/* ── Bottom bar — fixed to bottom of screen ─────────────────────────────── */
+.kds-sticky {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    z-index: 100;
+    background: var(--bg);
+    box-shadow: 0 -4px 16px rgba(0,0,0,.1);
+}
+/* Stage tabs sit at the top of the bottom bar, separated from the info strip */
+.kds-stages-wrap { border-bottom: 1px solid var(--border); padding:.5rem 1.25rem; }
+
+/* Compact stages inside the bottom bar — no icon, just number + label */
+.kds-sticky .kds-stage      { padding:.45rem .4rem .4rem; border-radius:4px; }
+.kds-sticky .kds-stage-num  { font-size:1.65rem; }
+.kds-sticky .kds-stage-icon { display:none; }
+.kds-sticky .kds-stage-lbl  { font-size:.58rem; }
+
+/* ── Content area ───────────────────────────────────────────────────────── */
+.kds-content { padding: .75rem 1.25rem 1rem; }
+
+/* ── Card grid ──────────────────────────────────────────────────────────── */
+.kds-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(295px, 1fr));
+    gap: 1rem;
+    animation: fadein .3s ease;
+}
+
+/* ── Order card ─────────────────────────────────────────────────────────── */
+.kds-card {
+    background: var(--surface);
+    border-radius: var(--r);
+    border: 1px solid var(--border);
+    border-top: 4px solid var(--cc);
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    transition: box-shadow .2s, transform .2s;
+}
+.kds-card:hover { box-shadow:0 8px 28px rgba(0,0,0,.12); transform:translateY(-2px); }
+
+/* card header */
+.kds-card-top {
+    padding: .8rem 1rem .75rem;
+    display:flex; justify-content:space-between; align-items:center;
+    border-bottom: 1px solid var(--border);
+}
+.kds-order-no {
+    font-size:1.15rem; font-weight:900; color:var(--text); letter-spacing:-.03em;
+}
+.kds-order-no span { color: var(--cc); }
+.kds-tbl-badge {
+    background: var(--cc); color:#fff;
+    border-radius:4px; padding:.25rem .7rem;
+    font-size:.78rem; font-weight:800;
+    display:flex; align-items:center; gap:.3rem;
+}
+
+/* card meta row */
+.kds-card-meta {
+    padding:.5rem 1rem;
+    display:flex; justify-content:space-between; align-items:center;
+    border-bottom:1px solid var(--border);
+    background: var(--surface2);
+}
+.kds-cust  { font-size:.82rem; font-weight:600; color:var(--text); display:flex; align-items:center; gap:.4rem; }
+.kds-cust i { color:var(--muted); font-size:.7rem; }
+.kds-placed { font-size:.75rem; color:var(--muted); font-variant-numeric:tabular-nums; }
+
+/* items list */
+.kds-card-items { padding:.7rem 1rem; flex:1; }
+.kds-item {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:.35rem 0; border-bottom:1px dashed #f1f5f9;
+}
+.kds-item:last-child { border-bottom:none; }
+.kds-item-name { font-size:.9rem; font-weight:500; color:var(--text); }
+.kds-qty {
+    background:var(--cc); color:#fff;
+    border-radius:6px; padding:.1rem .5rem;
+    font-size:.75rem; font-weight:800; flex-shrink:0;
+}
+.kds-note {
+    font-size:.73rem; color:#dc2626; font-style:italic;
+    padding:.2rem 0; display:flex; align-items:center; gap:.35rem;
+}
+
+/* card footer */
+.kds-card-foot {
+    border-top:1px solid var(--border);
+    background: var(--surface2);
+    padding:.6rem 1rem;
+    display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap;
+}
+.kds-timer {
+    display:flex; align-items:center; gap:.4rem;
+    font-size:.82rem; font-weight:700; color:var(--muted);
+}
+.kds-timer i { font-size:.75rem; }
+.kds-timer-val { font-variant-numeric:tabular-nums; }
+.kds-actions { display:flex; gap:.4rem; flex-wrap:wrap; }
+
+/* buttons */
+.kds-btn {
+    display:inline-flex; align-items:center; gap:.35rem;
+    padding:.42rem .85rem; border-radius:4px;
+    font-size:.78rem; font-weight:700; border:none; cursor:pointer;
+    text-decoration:none; transition:opacity .15s, transform .15s;
+    letter-spacing:.01em;
+}
+.kds-btn:hover { opacity:.87; transform:translateY(-1px); }
+
+.kds-btn-kot  { background:#f1f5f9; color:#475569; border:1px solid var(--border); }
+.kds-btn-kot:hover { background:#e2e8f0; }
+
+.kds-btn-confirm { background:#22c55e; color:#fff; font-weight:800; }
+.kds-btn-start   { background:#3b82f6; color:#fff; font-weight:800; }
+.kds-btn-ready   { background:#f97316; color:#fff; font-weight:800; }
+.kds-btn-serve   { background:#8b5cf6; color:#fff; font-weight:800; }
+
+/* ── Empty state ────────────────────────────────────────────────────────── */
+.kds-empty {
+    grid-column:1/-1; text-align:center; padding:5rem 1rem;
+    color:var(--muted);
+}
+.kds-empty-icon {
+    width:72px; height:72px; border-radius:50%;
+    background:#f8fafc; border:2px solid var(--border);
+    display:inline-flex; align-items:center; justify-content:center;
+    font-size:1.6rem; margin-bottom:1rem; color:#cbd5e1;
+}
+.kds-empty p { font-size:.95rem; font-weight:500; margin:0; }
+
+/* ── Served log table ───────────────────────────────────────────────────── */
+.kds-log-wrap {
+    background:var(--surface); border-radius:var(--r);
+    border:1px solid var(--border); overflow:hidden;
+    animation:fadein .3s ease;
+}
+.kds-log { width:100%; border-collapse:collapse; font-size:.87rem; }
+.kds-log thead th {
+    background:#f8fafc; color:var(--muted);
+    padding:.7rem 1rem; font-size:.68rem; text-transform:uppercase;
+    letter-spacing:.08em; font-weight:700; text-align:left;
+    border-bottom:2px solid var(--border);
+}
+.kds-log tbody td {
+    padding:.65rem 1rem; border-bottom:1px solid var(--border);
+    color:var(--text);
+}
+.kds-log tbody tr:last-child td { border-bottom:none; }
+.kds-log tbody tr:hover td { background:var(--surface2); }
+.kds-served-badge {
+    background:#dcfce7; color:#166534;
+    border-radius:6px; padding:.15rem .55rem;
+    font-size:.75rem; font-weight:700; font-variant-numeric:tabular-nums;
+}
+.kds-log-pager {
+    padding:.65rem 1rem; border-top:1px solid var(--border);
+    display:flex; gap:.35rem; flex-wrap:wrap; align-items:center;
+}
+.kds-page-btn {
+    background:var(--surface2); border:1px solid var(--border);
+    color:var(--muted); border-radius:4px; padding:.3rem .65rem;
+    font-size:.78rem; font-weight:600; text-decoration:none; cursor:pointer;
+    transition:background .15s;
+}
+.kds-page-btn:hover { background:var(--border); color:var(--text); }
+.kds-page-btn.on  { background:var(--c-served); color:#fff; border-color:var(--c-served); }
+.kds-page-btn.off { opacity:.35; cursor:default; }
+
+/* ── Responsive — mobile ────────────────────────────────────────────────── */
+@media (max-width:700px) {
+    .kds-stage-num  { font-size:1.5rem; }
+    .kds-stage-lbl  { display:none; }
+    .kds-stage-icon { width:28px; height:28px; font-size:.78rem; }
+    .kds-stages     { gap:.4rem; }
+    .kds-stage      { padding:.75rem .25rem .65rem; }
+    .kds-grid       { grid-template-columns:1fr; }
+    .kds-stages-wrap, .kds-content { padding-left:.75rem; padding-right:.75rem; }
+}
+
+/* ── Large screen (monitor ≥ 1200px) ────────────────────────────────────── */
+@media (min-width:1200px) {
+    .kds { padding-bottom: 150px; }
+    /* Topbar */
+    .kds-bar { padding:.75rem 2rem; }
+    .kds-name { font-size:1.35rem; }
+    .kds-sub  { font-size:.82rem; }
+    .kds-live-badge { font-size:.72rem; padding:.3rem .9rem; }
+    .kds-refresh-pill { font-size:.82rem; padding:.35rem 1.1rem; }
+    .kds-refresh-num  { font-size:.95rem; }
+    .kds-report-btn   { font-size:.88rem; padding:.5rem 1.25rem; }
+
+    /* Stage selector */
+    .kds-stages-wrap { padding:1rem 2rem; }
+    .kds-stages { gap:.85rem; }
+    .kds-stage  { padding:1.4rem .75rem 1.2rem; border-radius:4px; }
+    .kds-stage-icon { width:46px; height:46px; font-size:1.15rem; }
+    .kds-stage-num  { font-size:3rem; }
+    .kds-stage-lbl  { font-size:.7rem; letter-spacing:.12em; }
+
+    /* Grid — force 3 columns on large screens */
+    .kds-content { padding:1rem 2rem 1.5rem; }
+    .kds-grid { grid-template-columns: repeat(3, 1fr) !important; gap:1.25rem; width:100% !important; }
+
+    /* Order card */
+    .kds-card { border-top-width:5px; border-radius:4px; }
+    .kds-card-top { padding:1rem 1.25rem; }
+    .kds-order-no { font-size:1.5rem; }
+    .kds-tbl-badge { font-size:.88rem; padding:.32rem .85rem; border-radius:4px; }
+
+    .kds-card-meta { padding:.65rem 1.25rem; }
+    .kds-cust   { font-size:.92rem; }
+    .kds-placed { font-size:.85rem; }
+
+    .kds-card-items { padding:.85rem 1.25rem; }
+    .kds-item { padding:.5rem 0; }
+    .kds-item-name { font-size:1.05rem; }
+    .kds-qty  { font-size:.88rem; padding:.18rem .65rem; border-radius:4px; }
+    .kds-note { font-size:.82rem; }
+
+    .kds-card-foot { padding:.75rem 1.25rem; }
+    .kds-timer { font-size:.92rem; }
+    .kds-btn { font-size:.88rem; padding:.55rem 1.1rem; border-radius:4px; }
+
+    /* Served log */
+    .kds-log { font-size:.95rem; }
+    .kds-log thead th { padding:.85rem 1.25rem; font-size:.75rem; }
+    .kds-log tbody td { padding:.8rem 1.25rem; }
+    .kds-served-badge { font-size:.85rem; padding:.2rem .7rem; }
+
+    /* Empty state */
+    .kds-empty { padding:7rem 1rem; }
+    .kds-empty-icon { width:90px; height:90px; font-size:2rem; }
+    .kds-empty p { font-size:1.1rem; }
+}
+
+/* ── TV / large 1080p+ (≥ 1600px) ──────────────────────────────────────── */
+@media (min-width:1600px) {
+    .kds { padding-bottom: 165px; }
+    /* Topbar */
+    .kds-bar { padding:.85rem 2.5rem; }
+    .kds-name { font-size:1.55rem; }
+    .kds-sub  { font-size:.9rem; }
+    .kds-live-dot { width:13px; height:13px; }
+
+    /* Stage selector */
+    .kds-stages-wrap { padding:1.15rem 2.5rem; }
+    .kds-stages { gap:1rem; }
+    .kds-stage  { padding:1.65rem 1rem 1.45rem; border-radius:4px; }
+    .kds-stage-icon { width:54px; height:54px; font-size:1.35rem; }
+    .kds-stage-num  { font-size:3.8rem; }
+    .kds-stage-lbl  { font-size:.78rem; letter-spacing:.14em; }
+
+    /* Grid — force 4 columns on TV */
+    .kds-content { padding:1.25rem 2.5rem 2rem; }
+    .kds-grid { grid-template-columns: repeat(4, 1fr) !important; gap:1.5rem; width:100% !important; }
+
+    /* Order card — dramatically larger for reading from a distance */
+    .kds-card { border-top-width:6px; border-radius:4px; }
+    .kds-card-top { padding:1.2rem 1.5rem; }
+    .kds-order-no { font-size:1.9rem; }
+    .kds-tbl-badge { font-size:1rem; padding:.38rem 1rem; border-radius:4px; }
+
+    .kds-card-meta { padding:.75rem 1.5rem; }
+    .kds-cust   { font-size:1rem; gap:.55rem; }
+    .kds-placed { font-size:.9rem; }
+
+    .kds-card-items { padding:1rem 1.5rem; }
+    .kds-item { padding:.6rem 0; }
+    .kds-item-name { font-size:1.2rem; font-weight:600; }
+    .kds-qty  { font-size:1rem; padding:.22rem .75rem; border-radius:4px; }
+    .kds-note { font-size:.9rem; }
+
+    .kds-card-foot { padding:.9rem 1.5rem; }
+    .kds-timer { font-size:1.05rem; }
+    .kds-btn {
+        font-size:1rem; padding:.7rem 1.35rem;
+        border-radius:4px; gap:.5rem;
     }
-    
-    .stat-card {
-        text-align: center;
-        padding: 1rem;
-        background: rgba(255,255,255,0.1);
-        border-radius: 0.25rem;
-        margin: 0.5rem;
-    }
-    
-    .stat-number {
-        font-size: 2rem;
-        font-weight: bold;
-        display: block;
-    }
-    
-    .stat-label {
-        font-size: 0.9rem;
-        opacity: 0.9;
-    }
-    
-    .refresh-timer {
-        position: fixed;
-        top: 20px;
-        right: 20px;
-        background: rgba(0,0,0,0.8);
-        color: white;
-        padding: 0.5rem 1rem;
-        border-radius: 1.5rem;
-        font-size: 0.8rem;
-        z-index: 1000;
-    }
-    
-    .tab-content {
-        padding-top: 1rem;
-    }
-    
-    .nav-tabs .nav-link.active {
-        background-color: #007bff;
-        border-color: #007bff;
-        color: white;
-    }
-    
-    .order-timer {
-        font-weight: bold;
-        color: #dc3545;
-    }
-    
-    /* Table styling */
-    .table th {
-        border-top: none;
-        font-weight: 600;
-        font-size: 0.9rem;
-    }
-    
-    .table td {
-        vertical-align: middle;
-        font-size: 0.9rem;
-    }
-    
-    .table-hover tbody tr:hover {
-        background-color: rgba(0,0,0,0.075);
-    }
-    
-    .table-responsive {
-        border-radius: 0.5rem;
-        box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-    }
-    
-    /* Priority row highlighting */
-    .table-danger {
-        background-color: #f8d7da !important;
-    }
-    
-    /* Badge styling */
-    .badge {
-        font-size: 0.75rem;
-    }
-    
-    /* Button styling for table */
-    .btn-sm {
-        padding: 0.25rem 0.5rem;
-        font-size: 0.75rem;
-    }
-    
-    .btn-group-vertical .btn + .btn {
-        margin-top: 0.25rem;
-    }
-    
-    /* Responsive adjustments */
-    @media (max-width: 768px) {
-        .stat-card {
-            margin: 0.25rem;
-            padding: 0.75rem;
-        }
-        
-        .stat-number {
-            font-size: 1.5rem;
-        }
-        
-        .table-responsive {
-            font-size: 0.8rem;
-        }
-        
-        .btn-sm {
-            padding: 0.2rem 0.4rem;
-            font-size: 0.7rem;
-        }
-    }
+
+    /* Served log */
+    .kds-log { font-size:1.05rem; }
+    .kds-log thead th { padding:1rem 1.5rem; font-size:.82rem; }
+    .kds-log tbody td { padding:.9rem 1.5rem; }
+    .kds-served-badge { font-size:.92rem; padding:.25rem .8rem; }
+}
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid mt-3" data-restaurant-view="true" data-owner-id="{{ request.user.owner.id|default:'default' }}">
-    <!-- Live Indicator -->
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h1 class="h3 mb-0">Kitchen Dashboard</h1>
-        <div>
-            <a href="{% url 'orders:kitchen_reports' %}" class="btn btn-info me-2">
-                <i class="bi bi-bar-chart-fill"></i> View Reports
-            </a>
-            <span class="live-indicator">LIVE</span>
-        </div>
-    </div>
+<div class="kds" data-restaurant-view="true" data-owner-id="{{ request.user.owner.id|default:'default' }}">
 
-    <!-- Dashboard Header -->
-    <div class="row">
-        <div class="col-12">
-            <div class="dashboard-stats">
-                <h2 class="mb-3">
-                    <i class="fas fa-utensils"></i> Kitchen Dashboard
-                </h2>
-                <div class="row">
-                    <div class="col-lg-2 col-md-3 col-6">
-                        <div class="stat-card">
-                            <span class="stat-number">{{ pending_count }}</span>
-                            <span class="stat-label">Pending</span>
+    <!-- ── Tab panels (orders fill the top of the screen) ──────────────── -->
+    <div class="kds-content">
+        <div class="tab-content" id="orderTabsContent">
+
+            <!-- PENDING ──────────────────────────────────────────────────── -->
+            <div class="tab-pane fade show active" id="pending" role="tabpanel">
+                {% if pending_orders %}
+                <div class="kds-grid">
+                    {% for order in pending_orders %}
+                    <div class="kds-card" style="--cc:var(--c-pending);">
+                        <div class="kds-card-top">
+                            <span class="kds-order-no"><span>#</span>{{ order.order_number }}{% mp_badge order %}</span>
+                            <span class="kds-tbl-badge">
+                                <i class="fas fa-utensils" style="font-size:.6rem;"></i>
+                                {{ order.table_info.tbl_no|default:order.get_order_type_display }}
+                            </span>
+                        </div>
+                        <div class="kds-card-meta">
+                            <span class="kds-cust"><i class="fas fa-user"></i>{{ order.ordered_by }}</span>
+                            <span class="kds-placed">{{ order.created_at|date:"H:i" }}</span>
+                        </div>
+                        <div class="kds-card-items">
+                            {% for item in order.order_items.all %}
+                                {% if item.product.station == 'kitchen' %}
+                                <div class="kds-item">
+                                    <span class="kds-item-name">{{ item.product.name }}</span>
+                                    <span class="kds-qty">×{{ item.quantity }}</span>{% if item.stock_short %} <span class="badge bg-danger" title="{% translate "Ordered more than was left in stock" %}"><i class="fas fa-exclamation-triangle"></i> {% blocktranslate with n=item.stock_taken %}Only {{ n }} in stock{% endblocktranslate %}</span>{% endif %}
+                                </div>
+                                {% if item.special_notes %}
+                                <div class="kds-note"><i class="fas fa-exclamation-triangle"></i>{{ item.special_notes }}</div>
+                                {% endif %}
+                                {% endif %}
+                            {% endfor %}
+                        </div>
+                        <div class="kds-card-foot">
+                            <span class="kds-timer">
+                                <i class="fas fa-hourglass-start"></i>
+                                <span class="kds-timer-val">{{ order.created_at|date:"H:i" }}</span>
+                            </span>
+                            <div class="kds-actions">
+                                <a data-print-post href="{% url 'orders:print_kot' order.id %}" target="_blank" class="kds-btn kds-btn-kot">
+                                    <i class="fas fa-print"></i> KOT
+                                </a>
+                                <form method="post" action="{% url 'orders:update_order_status' order.id %}" style="margin:0;">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="status" value="confirmed">
+                                    <button type="submit" class="kds-btn kds-btn-confirm">
+                                        <i class="fas fa-check"></i> {% translate "Confirm" %}
+                                    </button>
+                                </form>
+                            </div>
                         </div>
                     </div>
-                    <div class="col-lg-2 col-md-3 col-6">
-                        <div class="stat-card">
-                            <span class="stat-number">{{ confirmed_count }}</span>
-                            <span class="stat-label">Confirmed</span>
-                        </div>
-                    </div>
-                    <div class="col-lg-2 col-md-3 col-6">
-                        <div class="stat-card">
-                            <span class="stat-number">{{ preparing_count }}</span>
-                            <span class="stat-label">Preparing</span>
-                        </div>
-                    </div>
-                    <div class="col-lg-2 col-md-3 col-6">
-                        <div class="stat-card">
-                            <span class="stat-number">{{ ready_count }}</span>
-                            <span class="stat-label">Ready</span>
-                        </div>
-                    </div>
-                    <div class="col-lg-2 col-md-3 col-6">
-                        <div class="stat-card">
-                            <span class="stat-number">{{ served_count }}</span>
-                            <span class="stat-label">Served</span>
-                        </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="kds-grid">
+                    <div class="kds-empty">
+                        <div class="kds-empty-icon"><i class="fas fa-clock"></i></div>
+                        <p>{% translate "No pending orders right now" %}</p>
                     </div>
                 </div>
+                {% endif %}
             </div>
-        </div>
-    </div>
 
-    <!-- Auto-refresh timer display -->
-    <div class="refresh-timer" id="refreshTimer">
-        Auto-refresh in: <span id="countdown">30</span>s
-    </div>
-
-    <!-- Navigation Tabs -->
-    <ul class="nav nav-tabs" id="orderTabs" role="tablist">
-        <li class="nav-item" role="presentation">
-            <button class="nav-link active" id="pending-tab" data-bs-toggle="tab" data-bs-target="#pending" type="button" role="tab">
-                <i class="fas fa-clock"></i> Pending ({{ pending_count }})
-            </button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="confirmed-tab" data-bs-toggle="tab" data-bs-target="#confirmed" type="button" role="tab">
-                <i class="fas fa-check-circle"></i> Confirmed ({{ confirmed_count }})
-            </button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="preparing-tab" data-bs-toggle="tab" data-bs-target="#preparing" type="button" role="tab">
-                <i class="fas fa-fire"></i> Preparing ({{ preparing_count }})
-            </button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="ready-tab" data-bs-toggle="tab" data-bs-target="#ready" type="button" role="tab">
-                <i class="fas fa-thumbs-up"></i> Ready ({{ ready_count }})
-            </button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="served-tab" data-bs-toggle="tab" data-bs-target="#served" type="button" role="tab">
-                <i class="fas fa-check-double"></i> Served ({{ served_count }})
-            </button>
-        </li>
-    </ul>
-
-    <!-- Tab Content -->
-    <div class="tab-content" id="orderTabContent">
-        <!-- Pending Orders Tab -->
-        <div class="tab-pane fade show active" id="pending" role="tabpanel">
-            {% if pending_orders %}
-                <div class="table-responsive">
-                    <table class="table table-hover">
-                        <thead class="table-warning">
-                            <tr>
-                                <th>Order #</th>
-                                <th>Table</th>
-                                <th>Time</th>
-                                <th>Customer</th>
-                                <th>Items</th>
-                                <th>Special Instructions</th>
-                                <th>Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody class="orders-container">
-                            {% for order in pending_orders %}
-                            <tr class="order-card {% if order.is_priority %}table-danger{% endif %}" data-order-id="{{ order.id }}">
-                                <td>
-                                    <strong>#{{ order.order_number }}</strong>
-                                    <br><span class="order-status badge bg-warning text-dark">{{ order.get_status_display }}</span>
-                                </td>
-                                <td>
-                                    <span class="badge bg-primary">{{ order.table_info.tbl_no }}</span>
-                                </td>
-                                <td>
-                                    <i class="fas fa-clock"></i> {{ order.created_at|date:"H:i" }}
-                                </td>
-                                <td>
-                                    <i class="fas fa-user"></i> {{ order.ordered_by.get_full_name|default:order.ordered_by.username }}
-                                </td>
-                                <td>
-                                    <ul class="list-unstyled mb-0">
-                                        {% for item in order.order_items.all %}
-                                        {% if item.product.station == 'kitchen' %}
-                                        <li>
-                                            <strong>{{ item.quantity }}x</strong> {{ item.product.name }}
-                                            {% if item.special_notes %}
-                                                <br><small class="text-muted">Note: {{ item.special_notes }}</small>
-                                            {% endif %}
-                                        </li>
-                                        {% endif %}
-                                        {% endfor %}
-                                    </ul>
-                                </td>
-                                <td>
-                                    {% if order.special_instructions %}
-                                        <small class="text-info">
-                                            <i class="fas fa-sticky-note"></i> {{ order.special_instructions }}
-                                        </small>
-                                    {% else %}
-                                        <span class="text-muted">None</span>
-                                    {% endif %}
-                                </td>
-                                <td>
-                                    <div class="btn-group-vertical btn-group-sm">
-                                        <!-- KOT Print Button -->
-                                        <a href="{% url 'orders:print_kot' order.id %}" target="_blank" class="btn btn-info btn-sm mb-1">
-                                            <i class="fas fa-print"></i> Print KOT
-                                        </a>
-                                        <form method="post" action="{% url 'orders:update_order_status' order.id %}" class="d-inline">
-                                            {% csrf_token %}
-                                            <input type="hidden" name="status" value="confirmed">
-                                            <button type="submit" class="btn btn-success btn-sm mb-1">
-                                                <i class="fas fa-check"></i> Confirm
-                                            </button>
-                                        </form>
-                                        <form method="post" action="{% url 'orders:update_order_status' order.id %}" class="d-inline">
-                                            {% csrf_token %}
-                                            <input type="hidden" name="status" value="cancelled">
-                                            <button type="submit" class="btn btn-danger btn-sm" 
-                                                    onclick="return confirm('Are you sure you want to cancel this order?')">
-                                                <i class="fas fa-times"></i> Cancel
-                                            </button>
-                                        </form>
-                                    </div>
-                                </td>
-                            </tr>
+            <!-- CONFIRMED ────────────────────────────────────────────────── -->
+            <div class="tab-pane fade" id="confirmed" role="tabpanel">
+                {% if confirmed_orders %}
+                <div class="kds-grid">
+                    {% for order in confirmed_orders %}
+                    <div class="kds-card" style="--cc:var(--c-confirmed);">
+                        <div class="kds-card-top">
+                            <span class="kds-order-no"><span>#</span>{{ order.order_number }}{% mp_badge order %}</span>
+                            <span class="kds-tbl-badge">
+                                <i class="fas fa-utensils" style="font-size:.6rem;"></i>
+                                {{ order.table_info.tbl_no|default:order.get_order_type_display }}
+                            </span>
+                        </div>
+                        <div class="kds-card-meta">
+                            <span class="kds-cust"><i class="fas fa-user"></i>{{ order.ordered_by }}</span>
+                            <span class="kds-placed">{{ order.created_at|date:"H:i" }}</span>
+                        </div>
+                        <div class="kds-card-items">
+                            {% for item in order.order_items.all %}
+                                {% if item.product.station == 'kitchen' %}
+                                <div class="kds-item">
+                                    <span class="kds-item-name">{{ item.product.name }}</span>
+                                    <span class="kds-qty">×{{ item.quantity }}</span>{% if item.stock_short %} <span class="badge bg-danger" title="{% translate "Ordered more than was left in stock" %}"><i class="fas fa-exclamation-triangle"></i> {% blocktranslate with n=item.stock_taken %}Only {{ n }} in stock{% endblocktranslate %}</span>{% endif %}
+                                </div>
+                                {% if item.special_notes %}
+                                <div class="kds-note"><i class="fas fa-exclamation-triangle"></i>{{ item.special_notes }}</div>
+                                {% endif %}
+                                {% endif %}
                             {% endfor %}
-                        </tbody>
-                    </table>
+                        </div>
+                        <div class="kds-card-foot">
+                            <span class="kds-timer">
+                                <i class="fas fa-stopwatch"></i>
+                                <span class="kds-timer-val" id="timer-{{ order.id }}"
+                                      data-start-time="{{ order.confirmed_at|date:'c'|default:order.created_at|date:'c' }}">…</span>
+                            </span>
+                            <div class="kds-actions">
+                                <a data-print-post href="{% url 'orders:print_kot' order.id %}" target="_blank" class="kds-btn kds-btn-kot">
+                                    <i class="fas fa-print"></i> KOT
+                                </a>
+                                <form method="post" action="{% url 'orders:update_order_status' order.id %}" style="margin:0;">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="status" value="preparing">
+                                    <button type="submit" class="kds-btn kds-btn-start">
+                                        <i class="fas fa-play"></i> {% translate "Start" %}
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
                 </div>
-            {% else %}
-                <div class="alert alert-info">
-                    <i class="fas fa-info-circle"></i> No pending orders at the moment.
+                {% else %}
+                <div class="kds-grid">
+                    <div class="kds-empty">
+                        <div class="kds-empty-icon"><i class="fas fa-check-circle"></i></div>
+                        <p>{% translate "No confirmed orders" %}</p>
+                    </div>
                 </div>
-            {% endif %}
-        </div>
+                {% endif %}
+            </div>
 
-        <!-- Confirmed Orders Tab -->
-        <div class="tab-pane fade" id="confirmed" role="tabpanel">
-            {% if confirmed_orders %}
-                <div class="table-responsive">
-                    <table class="table table-hover">
-                        <thead class="table-info">
-                            <tr>
-                                <th>Order #</th>
-                                <th>Table</th>
-                                <th>Confirmed Time</th>
-                                <th>Customer</th>
-                                <th>Items</th>
-                                <th>Special Instructions</th>
-                                <th>Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for order in confirmed_orders %}
-                            <tr class="{% if order.is_priority %}table-danger{% endif %}">
-                                <td>
-                                    <strong>#{{ order.order_number }}</strong>
-                                    <br><span class="badge bg-info">{{ order.get_status_display }}</span>
-                                </td>
-                                <td>
-                                    <span class="badge bg-primary">{{ order.table_info.tbl_no }}</span>
-                                </td>
-                                <td>
-                                    <i class="fas fa-clock"></i> {{ order.updated_at|date:"H:i" }}
-                                </td>
-                                <td>
-                                    <i class="fas fa-user"></i> {{ order.ordered_by.get_full_name|default:order.ordered_by.username }}
-                                </td>
-                                <td>
-                                    <ul class="list-unstyled mb-0">
-                                        {% for item in order.order_items.all %}
-                                        {% if item.product.station == 'kitchen' %}
-                                        <li>
-                                            <strong>{{ item.quantity }}x</strong> {{ item.product.name }}
-                                            {% if item.special_notes %}
-                                                <br><small class="text-muted">Note: {{ item.special_notes }}</small>
-                                            {% endif %}
-                                        </li>
-                                        {% endif %}
-                                        {% endfor %}
-                                    </ul>
-                                </td>
-                                <td>
-                                    {% if order.special_instructions %}
-                                        <small class="text-info">
-                                            <i class="fas fa-sticky-note"></i> {{ order.special_instructions }}
-                                        </small>
-                                    {% else %}
-                                        <span class="text-muted">None</span>
-                                    {% endif %}
-                                </td>
-                                <td>
-                                    <form method="post" action="{% url 'orders:update_order_status' order.id %}" class="d-inline">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="status" value="preparing">
-                                        <button type="submit" class="btn btn-warning btn-sm">
-                                            <i class="fas fa-fire"></i> Start Preparing
-                                        </button>
-                                    </form>
-                                    <a href="{% url 'orders:print_kot' order.id %}" target="_blank" class="btn btn-info btn-sm">
-                                        <i class="fas fa-print"></i> Print KOT
-                                    </a>
-                                </td>
-                            </tr>
+            <!-- PREPARING ────────────────────────────────────────────────── -->
+            <div class="tab-pane fade" id="preparing" role="tabpanel">
+                {% if preparing_orders %}
+                <div class="kds-grid">
+                    {% for order in preparing_orders %}
+                    <div class="kds-card" style="--cc:var(--c-preparing);">
+                        <div class="kds-card-top">
+                            <span class="kds-order-no"><span>#</span>{{ order.order_number }}{% mp_badge order %}</span>
+                            <span class="kds-tbl-badge">
+                                <i class="fas fa-utensils" style="font-size:.6rem;"></i>
+                                {{ order.table_info.tbl_no|default:order.get_order_type_display }}
+                            </span>
+                        </div>
+                        <div class="kds-card-meta">
+                            <span class="kds-cust"><i class="fas fa-user"></i>{{ order.ordered_by }}</span>
+                            <span class="kds-placed">{{ order.created_at|date:"H:i" }}</span>
+                        </div>
+                        <div class="kds-card-items">
+                            {% for item in order.order_items.all %}
+                                {% if item.product.station == 'kitchen' %}
+                                <div class="kds-item">
+                                    <span class="kds-item-name">{{ item.product.name }}</span>
+                                    <span class="kds-qty">×{{ item.quantity }}</span>{% if item.stock_short %} <span class="badge bg-danger" title="{% translate "Ordered more than was left in stock" %}"><i class="fas fa-exclamation-triangle"></i> {% blocktranslate with n=item.stock_taken %}Only {{ n }} in stock{% endblocktranslate %}</span>{% endif %}
+                                </div>
+                                {% if item.special_notes %}
+                                <div class="kds-note"><i class="fas fa-exclamation-triangle"></i>{{ item.special_notes }}</div>
+                                {% endif %}
+                                {% endif %}
                             {% endfor %}
-                        </tbody>
-                    </table>
+                        </div>
+                        <div class="kds-card-foot">
+                            <span class="kds-timer">
+                                <i class="fas fa-fire"></i>
+                                <span class="kds-timer-val" id="timer-{{ order.id }}"
+                                      data-start-time="{{ order.preparing_at|date:'c'|default:order.created_at|date:'c' }}">…</span>
+                            </span>
+                            <div class="kds-actions">
+                                <a data-print-post href="{% url 'orders:reprint_kot' order.id %}" target="_blank" class="kds-btn kds-btn-kot">
+                                    <i class="fas fa-print"></i> KOT
+                                </a>
+                                <form method="post" action="{% url 'orders:update_order_status' order.id %}" style="margin:0;">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="status" value="ready">
+                                    <button type="submit" class="kds-btn kds-btn-ready">
+                                        <i class="fas fa-flag-checkered"></i> {% translate "Ready" %}
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
                 </div>
-            {% else %}
-                <div class="alert alert-info">
-                    <i class="fas fa-info-circle"></i> No confirmed orders to prepare.
+                {% else %}
+                <div class="kds-grid">
+                    <div class="kds-empty">
+                        <div class="kds-empty-icon"><i class="fas fa-fire"></i></div>
+                        <p>{% translate "No orders being prepared" %}</p>
+                    </div>
                 </div>
-            {% endif %}
-        </div>
+                {% endif %}
+            </div>
 
-        <!-- Preparing Orders Tab -->
-        <div class="tab-pane fade" id="preparing" role="tabpanel">
-            {% if preparing_orders %}
-                <div class="table-responsive">
-                    <table class="table table-hover">
-                        <thead class="table-warning">
-                            <tr>
-                                <th>Order #</th>
-                                <th>Table</th>
-                                <th>Started Time</th>
-                                <th>Timer</th>
-                                <th>Customer</th>
-                                <th>Items</th>
-                                <th>Special Instructions</th>
-                                <th>Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for order in preparing_orders %}
-                            <tr class="{% if order.is_priority %}table-danger{% endif %}">
-                                <td>
-                                    <strong>#{{ order.order_number }}</strong>
-                                    <br><span class="badge bg-warning text-dark">{{ order.get_status_display }}</span>
-                                </td>
-                                <td>
-                                    <span class="badge bg-primary">{{ order.table_info.tbl_no }}</span>
-                                </td>
-                                <td>
-                                    <i class="fas fa-fire"></i> {{ order.updated_at|date:"H:i" }}
-                                </td>
-                                <td>
-                                    <span class="order-timer">
-                                        <i class="fas fa-stopwatch"></i> 
-                                        <span id="timer-{{ order.id }}" data-start-time="{{ order.updated_at|date:'c' }}">Calculating...</span>
-                                    </span>
-                                </td>
-                                <td>
-                                    <i class="fas fa-user"></i> {{ order.ordered_by.get_full_name|default:order.ordered_by.username }}
-                                </td>
-                                <td>
-                                    <ul class="list-unstyled mb-0">
-                                        {% for item in order.order_items.all %}
-                                        {% if item.product.station == 'kitchen' %}
-                                        <li>
-                                            <strong>{{ item.quantity }}x</strong> {{ item.product.name }}
-                                            {% if item.special_notes %}
-                                                <br><small class="text-muted">Note: {{ item.special_notes }}</small>
-                                            {% endif %}
-                                        </li>
-                                        {% endif %}
-                                        {% endfor %}
-                                    </ul>
-                                </td>
-                                <td>
-                                    {% if order.special_instructions %}
-                                        <small class="text-info">
-                                            <i class="fas fa-sticky-note"></i> {{ order.special_instructions }}
-                                        </small>
-                                    {% else %}
-                                        <span class="text-muted">None</span>
-                                    {% endif %}
-                                </td>
-                                <td>
-                                    <form method="post" action="{% url 'orders:update_order_status' order.id %}" class="d-inline">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="status" value="ready">
-                                        <button type="submit" class="btn btn-success btn-sm">
-                                            <i class="fas fa-check"></i> Mark Ready
-                                        </button>
-                                    </form>
-                                    <a href="{% url 'orders:print_kot' order.id %}" target="_blank" class="btn btn-info btn-sm">
-                                        <i class="fas fa-print"></i> Reprint KOT
-                                    </a>
-                                </td>
-                            </tr>
+            <!-- READY ────────────────────────────────────────────────────── -->
+            <div class="tab-pane fade" id="ready" role="tabpanel">
+                {% if ready_orders %}
+                <div class="kds-grid">
+                    {% for order in ready_orders %}
+                    <div class="kds-card" style="--cc:var(--c-ready);">
+                        <div class="kds-card-top">
+                            <span class="kds-order-no"><span>#</span>{{ order.order_number }}{% mp_badge order %}</span>
+                            <span class="kds-tbl-badge">
+                                <i class="fas fa-utensils" style="font-size:.6rem;"></i>
+                                {{ order.table_info.tbl_no|default:order.get_order_type_display }}
+                            </span>
+                        </div>
+                        <div class="kds-card-meta">
+                            <span class="kds-cust"><i class="fas fa-user"></i>{{ order.ordered_by }}</span>
+                            <span class="kds-placed">{{ order.created_at|date:"H:i" }}</span>
+                        </div>
+                        <div class="kds-card-items">
+                            {% for item in order.order_items.all %}
+                                {% if item.product.station == 'kitchen' %}
+                                <div class="kds-item">
+                                    <span class="kds-item-name">{{ item.product.name }}</span>
+                                    <span class="kds-qty">×{{ item.quantity }}</span>{% if item.stock_short %} <span class="badge bg-danger" title="{% translate "Ordered more than was left in stock" %}"><i class="fas fa-exclamation-triangle"></i> {% blocktranslate with n=item.stock_taken %}Only {{ n }} in stock{% endblocktranslate %}</span>{% endif %}
+                                </div>
+                                {% if item.special_notes %}
+                                <div class="kds-note"><i class="fas fa-exclamation-triangle"></i>{{ item.special_notes }}</div>
+                                {% endif %}
+                                {% endif %}
                             {% endfor %}
-                        </tbody>
-                    </table>
+                        </div>
+                        <div class="kds-card-foot">
+                            <span class="kds-timer">
+                                <i class="fas fa-stopwatch"></i>
+                                <span class="kds-timer-val" id="timer-{{ order.id }}"
+                                      data-start-time="{{ order.ready_at|date:'c'|default:order.created_at|date:'c' }}">…</span>
+                            </span>
+                            <div class="kds-actions">
+                                <a data-print-post href="{% url 'orders:reprint_kot' order.id %}" target="_blank" class="kds-btn kds-btn-kot">
+                                    <i class="fas fa-print"></i> KOT
+                                </a>
+                                {% if order|mp_is_marketplace %}{% mp_handover_button order %}{% else %}
+                                <form method="post" action="{% url 'orders:update_order_status' order.id %}" style="margin:0;">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="status" value="served">
+                                    <button type="submit" class="kds-btn kds-btn-serve">
+                                        <i class="fas fa-check-double"></i> {% translate "Served" %}
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
                 </div>
-            {% else %}
-                <div class="alert alert-info">
-                    <i class="fas fa-info-circle"></i> No orders currently being prepared.
+                {% else %}
+                <div class="kds-grid">
+                    <div class="kds-empty">
+                        <div class="kds-empty-icon"><i class="fas fa-bell"></i></div>
+                        <p>{% translate "No orders ready for service" %}</p>
+                    </div>
                 </div>
-            {% endif %}
-        </div>
+                {% endif %}
+            </div>
 
-        <!-- Ready Orders Tab -->
-        <div class="tab-pane fade" id="ready" role="tabpanel">
-            {% if ready_orders %}
-                <div class="table-responsive">
-                    <table class="table table-hover">
-                        <thead class="table-success">
+            <!-- SERVED ───────────────────────────────────────────────────── -->
+            <div class="tab-pane fade" id="served" role="tabpanel">
+                {% if served_orders %}
+                <div class="kds-log-wrap">
+                    <div style="overflow-x:auto;">
+                    <table class="kds-log">
+                        <thead>
                             <tr>
-                                <th>Order #</th>
-                                <th>Table</th>
-                                <th>Ready Time</th>
-                                <th>Customer</th>
-                                <th>Items</th>
-                                <th>Special Instructions</th>
-                                <th>Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for order in ready_orders %}
-                            <tr class="{% if order.is_priority %}table-danger{% endif %}">
-                                <td>
-                                    <strong>#{{ order.order_number }}</strong>
-                                    <br><span class="badge bg-success">{{ order.get_status_display }}</span>
-                                </td>
-                                <td>
-                                    <span class="badge bg-primary">{{ order.table_info.tbl_no }}</span>
-                                </td>
-                                <td>
-                                    <i class="fas fa-check"></i> {{ order.updated_at|date:"H:i" }}
-                                </td>
-                                <td>
-                                    <i class="fas fa-user"></i> {{ order.ordered_by.get_full_name|default:order.ordered_by.username }}
-                                </td>
-                                <td>
-                                    <ul class="list-unstyled mb-0">
-                                        {% for item in order.order_items.all %}
-                                            {% if item.product.station == 'kitchen' %}
-                                                <li>
-                                                    <strong>{{ item.quantity }}x</strong> {{ item.product.name }}
-                                                    {% if item.special_notes %}
-                                                        <br><small class="text-muted">Note: {{ item.special_notes }}</small>
-                                                    {% endif %}
-                                                </li>
-                                            {% endif %}
-                                        {% endfor %}
-                                    </ul>
-                                </td>
-                                <td>
-                                    {% if order.special_instructions %}
-                                        <small class="text-info">
-                                            <i class="fas fa-sticky-note"></i> {{ order.special_instructions }}
-                                        </small>
-                                    {% else %}
-                                        <span class="text-muted">None</span>
-                                    {% endif %}
-                                </td>
-                                <td>
-                                    <form method="post" action="{% url 'orders:update_order_status' order.id %}" class="d-inline">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="status" value="served">
-                                        <button type="submit" class="btn btn-success btn-sm">
-                                            <i class="fas fa-check-double"></i> Mark Served
-                                        </button>
-                                    </form>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            {% else %}
-                <div class="alert alert-info">
-                    <i class="fas fa-info-circle"></i> No orders ready for pickup.
-                </div>
-            {% endif %}
-        </div>
-
-        <!-- Served Orders Tab -->
-        <div class="tab-pane fade" id="served" role="tabpanel">
-            {% if served_orders %}
-                <div class="table-responsive">
-                    <table class="table table-striped table-hover">
-                        <thead class="table-dark">
-                            <tr>
-                                <th>Order #</th>
-                                <th>Table</th>
-                                <th>Customer</th>
-                                <th>Ordered</th>
-                                <th>Served</th>
-                                <th>Kitchen Items</th>
+                                <th>{% translate "Order" context "order number column" %}</th>
+                                <th>{% translate "Table" %}</th>
+                                <th>{% translate "Customer" %}</th>
+                                <th>{% translate "Ordered" %}</th>
+                                <th>{% translate "Served at" %}</th>
+                                <th>{% translate "Items" %}</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for order in served_orders %}
-                                <tr class="table-light">
-                                    <td><strong>#{{ order.order_number }}</strong></td>
-                                    <td><span class="badge bg-secondary">{{ order.table_info.tbl_no }}</span></td>
-                                    <td>{{ order.ordered_by }}</td>
-                                    <td>{{ order.created_at|date:"H:i" }}</td>
-                                    <td><span class="badge bg-success">{{ order.served_at|date:"H:i" }}</span></td>
-                                    <td>
-                                        {% for item in order.order_items.all %}
-                                            {% if item.product.station == 'kitchen' %}
-                                                <div>{{ item.product.name }} <span class="badge bg-secondary">x{{ item.quantity }}</span></div>
-                                            {% endif %}
-                                        {% endfor %}
-                                    </td>
-                                </tr>
+                            <tr>
+                                <td><strong style="color:var(--c-served);">#{{ order.order_number }}</strong></td>
+                                <td style="color:var(--text);">{{ order.table_info.tbl_no|default:order.get_order_type_display }}</td>
+                                <td style="color:var(--text);">{{ order.ordered_by }}</td>
+                                <td style="color:var(--muted);">{{ order.created_at|date:"H:i" }}</td>
+                                <td><span class="kds-served-badge">{{ order.served_at|date:"H:i"|default:order.updated_at|date:"H:i" }}</span></td>
+                                <td>
+                                    {% for item in order.order_items.all %}
+                                        {% if item.product.station == 'kitchen' %}
+                                        <span style="margin-right:.6rem;font-size:.83rem;color:var(--text);">{{ item.product.name }} <strong style="color:var(--c-served);">×{{ item.quantity }}</strong></span>
+                                        {% endif %}
+                                    {% endfor %}
+                                </td>
+                            </tr>
                             {% endfor %}
                         </tbody>
                     </table>
+                    </div>
+                    {% if served_orders.has_other_pages %}
+                    <div class="kds-log-pager">
+                        {% if served_orders.has_previous %}
+                            <a href="?served_page={{ served_orders.previous_page_number }}#served" class="kds-page-btn">&laquo;</a>
+                        {% else %}
+                            <span class="kds-page-btn off">&laquo;</span>
+                        {% endif %}
+                        {% for num in served_orders.paginator.page_range %}
+                            {% if served_orders.number == num %}
+                                <span class="kds-page-btn on">{{ num }}</span>
+                            {% else %}
+                                <a href="?served_page={{ num }}#served" class="kds-page-btn">{{ num }}</a>
+                            {% endif %}
+                        {% endfor %}
+                        {% if served_orders.has_next %}
+                            <a href="?served_page={{ served_orders.next_page_number }}#served" class="kds-page-btn">&raquo;</a>
+                        {% else %}
+                            <span class="kds-page-btn off">&raquo;</span>
+                        {% endif %}
+                    </div>
+                    {% endif %}
                 </div>
-            {% else %}
-                <div class="text-center py-5 text-muted">
-                    <i class="fas fa-check-double fa-3x mb-3"></i>
-                    <p>No served orders yet today</p>
+                {% else %}
+                <div class="kds-grid">
+                    <div class="kds-empty">
+                        <div class="kds-empty-icon"><i class="fas fa-check-double"></i></div>
+                        <p>{% translate "No served orders yet today" %}</p>
+                    </div>
                 </div>
-            {% endif %}
+                {% endif %}
+            </div>
+
         </div>
     </div>
+
+    <!-- ── Bottom bar — fixed to bottom of screen ───────────────────────── -->
+    <div class="kds-sticky">
+
+        <!-- Stage selector (top of bottom bar) -->
+        <div class="kds-stages-wrap">
+            <div class="kds-stages" id="orderTabs" role="tablist">
+
+                <button class="kds-stage s-pending active" id="pending-tab"
+                        data-kds-target="#pending" type="button" role="tab" aria-selected="true">
+                    <span class="kds-stage-icon"><i class="fas fa-clock"></i></span>
+                    <span class="kds-stage-num">{{ pending_count }}</span>
+                    <span class="kds-stage-lbl">{% translate "Pending" %}</span>
+                </button>
+
+                <button class="kds-stage s-confirmed" id="confirmed-tab"
+                        data-kds-target="#confirmed" type="button" role="tab" aria-selected="false">
+                    <span class="kds-stage-icon"><i class="fas fa-check-circle"></i></span>
+                    <span class="kds-stage-num">{{ confirmed_count }}</span>
+                    <span class="kds-stage-lbl">{% translate "Confirmed" %}</span>
+                </button>
+
+                <button class="kds-stage s-preparing" id="preparing-tab"
+                        data-kds-target="#preparing" type="button" role="tab" aria-selected="false">
+                    <span class="kds-stage-icon"><i class="fas fa-fire"></i></span>
+                    <span class="kds-stage-num">{{ preparing_count }}</span>
+                    <span class="kds-stage-lbl">{% translate "Preparing" %}</span>
+                </button>
+
+                <button class="kds-stage s-ready" id="ready-tab"
+                        data-kds-target="#ready" type="button" role="tab" aria-selected="false">
+                    <span class="kds-stage-icon"><i class="fas fa-bell"></i></span>
+                    <span class="kds-stage-num">{{ ready_count }}</span>
+                    <span class="kds-stage-lbl">{% translate "Ready" %}</span>
+                </button>
+
+                <button class="kds-stage s-served" id="served-tab"
+                        data-kds-target="#served" type="button" role="tab" aria-selected="false">
+                    <span class="kds-stage-icon"><i class="fas fa-check-double"></i></span>
+                    <span class="kds-stage-num">{{ served_count }}</span>
+                    <span class="kds-stage-lbl">{% translate "Served" %}</span>
+                </button>
+
+            </div>
+        </div>
+
+        <!-- Info strip (very bottom) -->
+        <div class="kds-bar">
+            <div class="kds-bar-left">
+                <span class="kds-live-dot"></span>
+                <div>
+                    <div class="kds-name"><i class="fas fa-utensils" style="color:var(--c-preparing);margin-right:.5rem;font-size:.9rem;"></i>{% get_restaurant_name %}</div>
+                    <div class="kds-sub">{{ user.get_full_name }} &nbsp;·&nbsp; {% translate "Kitchen Station" %}</div>
+                </div>
+                <span class="kds-live-badge">{% translate "Live" %}</span>
+            </div>
+            <div class="kds-bar-right">
+                <div class="kds-refresh-pill" id="refreshTimer">
+                    <i class="fas fa-sync-alt" id="refreshIcon"></i>
+                    <span id="refreshCountdown">{% translate "Refresh in" %} <span class="kds-refresh-num" id="countdown">15</span>{% translate "s" context "seconds" %}</span>
+                    <span id="refreshLive" style="display:none">{% translate "Instant updates on" %}</span>
+                </div>
+                <a href="{% url 'orders:kitchen_reports' %}" class="kds-report-btn">
+                    <i class="fas fa-chart-bar"></i> {% translate "Reports" %}
+                </a>
+            </div>
+        </div>
+
+    </div><!-- /kds-sticky bottom bar -->
+
 </div>
 {% endblock %}
 
 {% block extra_js %}
+{% mp_dashboard_assets %}{# EasyFix Marketplace add-on: hand-over dialog + new-order poll #}
+
 <script>
-// Auto refresh functionality
-document.addEventListener('DOMContentLoaded', function() {
-    var pendingCount = parseInt('{{ pending_count|default:0 }}');
-    var confirmedCount = parseInt('{{ confirmed_count|default:0 }}');
-    
-    if (pendingCount > 0 || confirmedCount > 0) {
-        setTimeout(function() {
-            location.reload();
-        }, 30000);
-    }
-});
+// ── Refresh: the WebSocket pushes changes; the 15-second reload runs only while it is
+//    NOT connected (no socket for this page, or reconnecting), so a connected kitchen
+//    screen no longer reloads the whole dashboard every 15 s.
+(function() {
+    var countdownEl = document.getElementById('countdown');
+    var timerEl     = document.getElementById('refreshTimer');
+    var iconEl      = document.getElementById('refreshIcon');
+    var cdWrapEl    = document.getElementById('refreshCountdown');
+    var liveEl      = document.getElementById('refreshLive');
+    var INTERVAL    = 15;
+    var MIN_GAP_MS  = 5000;          // never reload more often than this from WS events
+    var loadedAt    = Date.now();
+    var val         = INTERVAL;
+    var wsConnected = false;
+    var everConnected = false;
+    var reloadTimer = null;
 
-// Countdown timer for auto-refresh
-let countdown = 30;
-const countdownElement = document.getElementById('countdown');
-const refreshTimerElement = document.getElementById('refreshTimer');
-
-function updateCountdown() {
-    if (countdownElement) {
-        countdownElement.textContent = countdown;
+    function showLive(on) {
+        if (cdWrapEl) cdWrapEl.style.display = on ? 'none' : '';
+        if (liveEl)   liveEl.style.display   = on ? '' : 'none';
     }
-    if (countdown <= 0) {
-        location.reload();
-    } else {
-        countdown--;
-        setTimeout(updateCountdown, 1000);
-    }
-}
 
-// Start countdown if there are active orders
-var pendingCount = parseInt('{{ pending_count|default:0 }}');
-var confirmedCount = parseInt('{{ confirmed_count|default:0 }}');
-var preparingCount = parseInt('{{ preparing_count|default:0 }}');
-
-if (pendingCount > 0 || confirmedCount > 0 || preparingCount > 0) {
-    updateCountdown();
-} else {
-    if (refreshTimerElement) {
-        refreshTimerElement.style.display = 'none';
+    function tick() {
+        // Keep polling even while the WebSocket is connected: some changes (web cancel,
+        // item cancel, admin edit/delete) send no event, and a kitchen must never keep
+        // cooking a cancelled order. WS events only make updates faster.
+        val--;
+        if (countdownEl) countdownEl.textContent = val;
+        if (val <= 0) { location.reload(); }
     }
-}
+    setInterval(tick, 1000);
+
+    // Coalesce bursts of events into one reload, at most one per MIN_GAP_MS since load
+    function scheduleReload(delayMs) {
+        if (reloadTimer) return;
+        var wait = Math.max(delayMs, MIN_GAP_MS - (Date.now() - loadedAt));
+        reloadTimer = setTimeout(function() { location.reload(); }, wait);
+    }
+
+    // ── WebSocket for instant order notifications ─────────────────────────
+    var ownerId = '{{ ws_owner_id }}';
+    if (!ownerId || ownerId === 'None') return;   // no socket: keep polling
+
+    var wsScheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
+    var wsUrl = wsScheme + '://' + window.location.host + '/ws/restaurant/' + ownerId + '/';
+    var ws, reconnectDelay = 3000;
+
+    function connect() {
+        ws = new WebSocket(wsUrl);
+
+        ws.onopen = function() {
+            wsConnected = true;
+            reconnectDelay = 3000;
+            showLive(true);
+            // Pill goes blue (normal) when connected
+            if (timerEl)  { timerEl.classList.remove('reconnecting'); }
+            if (iconEl)   { iconEl.style.animation = ''; }
+            // Back after a drop: events may have been missed meanwhile, so resync once
+            if (everConnected) { scheduleReload(1000); }
+            everConnected = true;
+        };
+
+        ws.onmessage = function(e) {
+            try {
+                var data = JSON.parse(e.data);
+                if (data.type === 'new_order') { location.reload(); }
+                else if (data.type === 'order_status_update' || data.type === 'order_cancelled' ||
+                         data.type === 'order_updated') { scheduleReload(1500); }
+            } catch (_) {}
+        };
+
+        ws.onclose = function(e) {
+            wsConnected = false;
+            showLive(false);
+            val = INTERVAL;
+            if (countdownEl) countdownEl.textContent = val;
+            if (e.code === 4001 || e.code === 4003) return;   // refused: polling continues
+            // Pill goes orange while reconnecting
+            if (timerEl)  { timerEl.classList.add('reconnecting'); }
+            if (iconEl)   { iconEl.style.animation = 'spin .85s linear infinite'; }
+            setTimeout(connect, reconnectDelay);
+            reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+        };
+
+        ws.onerror = function() { ws.close(); };
+    }
+
+    connect();
+})();
 
 // Order preparation timers
 document.addEventListener('DOMContentLoaded', function() {
-    // Find all timer elements and initialize them
     var timerElements = document.querySelectorAll('[id^="timer-"]');
-    
+
     timerElements.forEach(function(timerElement) {
-        var orderId = timerElement.id.replace('timer-', '');
         var startTimeStr = timerElement.getAttribute('data-start-time');
-        
+
         if (startTimeStr) {
             var startTime = new Date(startTimeStr);
-            
+
             function updateTimer() {
                 var now = new Date();
                 var diff = Math.floor((now - startTime) / 1000);
                 var minutes = Math.floor(diff / 60);
                 var seconds = diff % 60;
-                
+
                 timerElement.textContent = minutes + ':' + (seconds < 10 ? '0' : '') + seconds;
-                
-                // Change color based on time
+
                 if (minutes >= 15) {
-                    timerElement.style.color = '#dc3545'; // Red
+                    timerElement.style.color = '#f87171';
                 } else if (minutes >= 10) {
-                    timerElement.style.color = '#fd7e14'; // Orange
+                    timerElement.style.color = '#fb923c';
                 } else {
-                    timerElement.style.color = '#6c757d'; // Default
+                    timerElement.style.color = '';
                 }
             }
-            
+
             updateTimer();
             setInterval(updateTimer, 1000);
         }
     });
 });
 
-// Enhanced tab switching with URL hash
-document.addEventListener('DOMContentLoaded', function() {
-    // Check for hash in URL and activate corresponding tab
-    if (window.location.hash) {
-        var hash = window.location.hash.substring(1);
-        var tabElement = document.getElementById(hash + '-tab');
-        if (tabElement) {
-            var tab = new bootstrap.Tab(tabElement);
-            tab.show();
+// Custom KDS tab switcher — direct style manipulation, no Bootstrap Tab dependency.
+function kdsShowTab(targetId) {
+    // Show/hide panes with inline styles (bypasses any CSS specificity issues)
+    document.querySelectorAll('.tab-pane').forEach(function(p) {
+        if (p.id === targetId) {
+            p.style.display = 'block';
+            p.style.opacity = '1';
+        } else {
+            p.style.display = 'none';
         }
-    }
-    
-    // Update URL hash when tab is clicked
-    var tabElements = document.querySelectorAll('button[data-bs-toggle="tab"]');
-    tabElements.forEach(function(tabElement) {
-        tabElement.addEventListener('shown.bs.tab', function(e) {
-            var targetId = e.target.getAttribute('data-bs-target').substring(1);
-            window.location.hash = targetId;
-        });
+    });
+    // Sync button active state
+    document.querySelectorAll('.kds-stage[data-kds-target]').forEach(function(btn) {
+        var isTarget = btn.getAttribute('data-kds-target') === '#' + targetId;
+        btn.classList.toggle('active', isTarget);
+        btn.setAttribute('aria-selected', isTarget ? 'true' : 'false');
+    });
+    // Update hash without scroll jump
+    try { history.replaceState(null, null, '#' + targetId); } catch(e) {}
+    window.scrollTo(0, 0);
+}
+
+// Wire click handlers immediately (DOM is ready — script is at bottom of body)
+document.querySelectorAll('.kds-stage[data-kds-target]').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+        kdsShowTab(btn.getAttribute('data-kds-target').substring(1));
     });
 });
+
+// Restore tab from URL hash on page load
+(function() {
+    var hash = window.location.hash ? window.location.hash.substring(1) : '';
+    var validTabs = ['pending', 'confirmed', 'preparing', 'ready', 'served'];
+    if (hash && validTabs.indexOf(hash) !== -1) {
+        kdsShowTab(hash);
+    }
+}());
 
 // Keyboard shortcuts
 document.addEventListener('keydown', function(e) {
     if (e.ctrlKey || e.metaKey) {
         switch(e.key) {
-            case '1':
-                e.preventDefault();
-                var tab1 = document.getElementById('pending-tab');
-                if (tab1) tab1.click();
-                break;
-            case '2':
-                e.preventDefault();
-                var tab2 = document.getElementById('confirmed-tab');
-                if (tab2) tab2.click();
-                break;
-            case '3':
-                e.preventDefault();
-                var tab3 = document.getElementById('preparing-tab');
-                if (tab3) tab3.click();
-                break;
-            case '4':
-                e.preventDefault();
-                var tab4 = document.getElementById('ready-tab');
-                if (tab4) tab4.click();
-                break;
-            case '5':
-                e.preventDefault();
-                var tab5 = document.getElementById('served-tab');
-                if (tab5) tab5.click();
-                break;
-            case 'r':
-                e.preventDefault();
-                location.reload();
-                break;
+            case '1': e.preventDefault(); document.getElementById('pending-tab')?.click(); break;
+            case '2': e.preventDefault(); document.getElementById('confirmed-tab')?.click(); break;
+            case '3': e.preventDefault(); document.getElementById('preparing-tab')?.click(); break;
+            case '4': e.preventDefault(); document.getElementById('ready-tab')?.click(); break;
+            case '5': e.preventDefault(); document.getElementById('served-tab')?.click(); break;
+            case 'r': e.preventDefault(); location.reload(); break;
         }
     }
 });
 
 // Auto-focus on active orders
 document.addEventListener('DOMContentLoaded', function() {
-    // Scroll to first pending or confirmed order if exists
     var firstActiveOrder = document.querySelector('.order-pending, .order-confirmed');
     if (firstActiveOrder) {
         firstActiveOrder.scrollIntoView({ behavior: 'smooth', block: 'start' });
