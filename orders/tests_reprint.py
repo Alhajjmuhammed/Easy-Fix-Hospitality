@@ -327,3 +327,13 @@ class ReprintTests(TestCase):
         r = c.post(f'/orders/kot/reprint/{o.id}/', HTTP_ACCEPT_LANGUAGE='sw')
         page = c.get(r.headers['Location'], HTTP_ACCEPT_LANGUAGE='sw').content.decode()
         self.assertIn('NAKALA - IMECHAPISHWA TENA', page)
+
+    def test_web_kot_totals_count_kitchen_items_only(self):
+        o = self.A.order()                                           # 1 kitchen dish + 1 bar drink
+        OrderItem.objects.create(order=o, product=self.A.drink, quantity=4, unit_price=self.A.drink.price)
+        OrderItem.objects.create(order=o, product=self.A.food, quantity=2, unit_price=self.A.food.price)
+        c = self.web(self.A.kitchen)
+        for page in (c.get(f'/orders/kot/{o.id}/').content.decode(),                       # first print
+                     c.get(c.post(f'/orders/kot/reprint/{o.id}/').headers['Location']).content.decode()):  # reprint
+            self.assertIn('Total Items: 2', page)        # kitchen lines only (bar's 2 lines not counted)
+            self.assertIn('Total Quantity: 3', page)     # 1 + 2 kitchen (bar's 1 + 4 not counted)

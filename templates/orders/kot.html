@@ -324,8 +324,8 @@
         
         <!-- Footer -->
         <div class="kot-footer">
-            <div>{% blocktranslate with n=order.order_items.all|length %}Total Items: {{ n }}{% endblocktranslate %}</div>
-            <div>{% blocktranslate with n=order.get_total_products %}Total Quantity: {{ n }}{% endblocktranslate %}</div>
+            <div>{% blocktranslate with n=station_item_count %}Total Items: {{ n }}{% endblocktranslate %}</div>
+            <div>{% blocktranslate with n=station_qty %}Total Quantity: {{ n }}{% endblocktranslate %}</div>
             <div class="kot-time">{% blocktranslate with time=now|date:"d/m/Y h:i A" %}Printed: {{ time }}{% endblocktranslate %}</div>
             <div style="margin-top: 10px; font-size: 10px;">
                 {% translate "This is a kitchen copy only - Not for billing" %}

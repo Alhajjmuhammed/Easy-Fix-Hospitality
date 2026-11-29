@@ -275,12 +275,16 @@ def _station_print_page(request, order, station, reprint):
         request.session[key] = _send_station_ticket(order, station, mark_reprint=True if reprint else None)
         return redirect(request.path)
     res = request.session.pop(key, None)
+    # Footer totals for this station's items only (same as the printed ticket)
+    mine = [i for i in order.order_items.all() if i.product and i.product.station == station]
+    counts = {'station_item_count': len(mine), 'station_qty': sum(i.quantity for i in mine)}
     if res is None:
         marks = _ticket_marks(order, station, True if reprint else None)
         return {'is_reprint': marks['marked'], 'reprint_unsure': marks['unsure'],
                 'sent_to_printer': False, 'send_attempted': False,
-                'auto_browser_print': not reprint}
+                'auto_browser_print': not reprint, **counts}
     return {
+        **counts,
         'is_reprint': reprint or res['marked'],
         'reprint_unsure': res['unsure'],
         'sent_to_printer': res['sent'],
