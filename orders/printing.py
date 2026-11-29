@@ -1161,6 +1161,11 @@ def auto_print_order(order):
     try:
         # Get printer settings for this specific restaurant/branch
         print_settings = get_restaurant_print_settings(order)
+
+        # Staff meal: one combined slip (all stations, no prices) on the receipt printer,
+        # whatever the per-station auto-print settings are. Station tickets follow as usual.
+        if getattr(order, 'is_staff_meal', False):
+            result['staff_meal_printed'] = print_staff_meal_slip(order, print_settings)
         
         logger.debug(f" Print settings from {print_settings['source']}: {print_settings['name']}")
         logger.debug(f"auto_print_kot: {print_settings['auto_print_kot']}, auto_print_bot: {print_settings['auto_print_bot']}")
@@ -1820,6 +1825,63 @@ def _generate_bill_content(order, printed_by=None):
     lines.append("=" * width)
     
     return "\n".join(lines)
+
+
+def _generate_staff_meal_content(order):
+    """One slip for a staff meal: every item from every station, who ate it, no prices."""
+    width = 48
+    meal = getattr(order, 'staff_meal', None)
+    lines = ["=" * width, "STAFF MEAL - NOT FOR SALE".center(width), "=" * width, ""]
+    lines.append(f"Restaurant: {get_restaurant_display_name(order)}")
+    lines.append(f"Order #: {order.order_number}")
+    if order.table_info:
+        lines.append(f"Table: {order.table_info.tbl_no}")
+    else:
+        lines.append(f"Type: {order.get_order_type_display()}")
+    lines.append(f"Time: {timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M')}")
+    if meal is not None:
+        who = meal.staff_name + (f" ({meal.staff_role})" if meal.staff_role else "")
+        for line in textwrap.wrap(f"Staff: {who}", width=width) or ['Staff:']:
+            lines.append(line)
+        if meal.approved_by:
+            lines.append(f"Approved by: {meal.approved_by}"[:width])
+        if meal.recorded_by:
+            rb = meal.recorded_by
+            lines.append(f"Recorded by: {(rb.first_name + ' ' + rb.last_name).strip() or rb.username}"[:width])
+    lines.append("-" * width)
+    lines.append("ITEMS:")
+    items = list(order.order_items.select_related('product').all())
+    for item in items:
+        name = item.product.name if item.product else 'Item'
+        lines.append(f"{str(item.quantity) + 'x':4} {name}"[:width])
+        if item.special_notes:
+            for w in textwrap.wrap(f"Note: {item.special_notes}", width=width - 6):
+                lines.append(f"     {w}")
+    if order.special_instructions:
+        for w in textwrap.wrap(f"Note: {_strip_sync_tags(order.special_instructions)}", width=width):
+            lines.append(w)
+    lines.append("-" * width)
+    lines.append(f"Total Items: {len(items):>2}  |  Total Qty: {sum(i.quantity for i in items):>2}")
+    lines.append("-" * width)
+    lines.append("NO PAYMENT - NOT A SALE".center(width))
+    lines.append("=" * width)
+    return chr(10).join(lines)
+
+
+def print_staff_meal_slip(order, print_settings=None):
+    """Queue the staff meal slip on the receipt printer. Returns True when queued."""
+    from django.conf import settings
+    if not getattr(settings, 'USE_PRINT_QUEUE', False):
+        return False
+    try:
+        print_settings = print_settings or get_restaurant_print_settings(order)
+        content = _generate_staff_meal_content(order)
+        printer_name = _resolve_receipt_printer(order, print_settings)
+        create_print_job(print_settings['owner'], 'staff_meal', content, order=order, printer_name=printer_name)
+        return True
+    except Exception:
+        logger.exception('Staff meal slip failed for order %s', order.pk)
+        return False
 
 
 def _generate_kot_content(order):

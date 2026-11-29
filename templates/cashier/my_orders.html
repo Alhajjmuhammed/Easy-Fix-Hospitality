@@ -100,6 +100,8 @@
                                                     <span class="badge bg-success">{% translate "Paid" %}</span>
                                                 {% elif order.payment_status == 'partial' %}
                                                     <span class="badge bg-warning">{% translate "Partial" %}</span>
+                                                {% elif order.payment_status == 'staff_meal' %}
+                                                    <span class="badge bg-warning text-dark">{% translate "Staff meal" %}</span>
                                                 {% else %}
                                                     <span class="badge bg-danger">{% translate "Unpaid" %}</span>
                                                 {% endif %}

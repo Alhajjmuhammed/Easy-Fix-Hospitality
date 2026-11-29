@@ -26,6 +26,9 @@ class Order(models.Model):
         ('unpaid', 'Unpaid'),
         ('paid', 'Paid'),
         ('partial', 'Partial'),
+        # Food given to the restaurant's own staff: never paid, never part of sales
+        # (see orders/staff_meals.py and the StaffMeal record below)
+        ('staff_meal', 'Staff meal'),
     ]
     
     ORDER_TYPE_CHOICES = [
@@ -154,7 +157,10 @@ class Order(models.Model):
         return self._get_tax_rate_decimal()
 
     def total_for_subtotal(self, food_subtotal, tax_rate):
-        """New total after items change: same tax rate, delivery fee kept as charged."""
+        """New total after items change: same tax rate, delivery fee kept as charged.
+        A staff meal is worth its menu price only (staff are not charged tax or a fee)."""
+        if self.payment_status == 'staff_meal':
+            return self.compute_total(food_subtotal, Decimal('0'), Decimal('0'), False)
         return self.compute_total(food_subtotal, tax_rate, self.delivery_fee, self.delivery_fee_taxed)
     
     def _get_tax_rate_decimal(self):
@@ -201,7 +207,12 @@ class Order(models.Model):
     def is_table_occupying(self):
         """Check if this order should occupy the table"""
         # Table is occupied if order is active (not cancelled or paid)
-        return self.status not in ['cancelled', 'customer_refused', 'kitchen_error', 'quality_issue', 'wasted'] and self.payment_status != 'paid'
+        return (self.status not in ['cancelled', 'customer_refused', 'kitchen_error', 'quality_issue', 'wasted']
+                and self.payment_status not in ('paid', 'staff_meal'))
+
+    @property
+    def is_staff_meal(self):
+        return self.payment_status == 'staff_meal'
     
     def occupy_table(self):
         """Mark the table as occupied by this order"""
@@ -244,6 +255,28 @@ class Order(models.Model):
             models.Index(fields=['ordered_by']),                    # User order history
             models.Index(fields=['created_at', 'status']),          # Date-filtered status reports
         ]
+
+class StaffMeal(models.Model):
+    """
+    Who ate a staff meal (the order itself has payment_status='staff_meal'). The staff member is
+    picked from the restaurant's staff, or typed when not in the list; role and approver optional.
+    """
+    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name='staff_meal')
+    staff = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name='staff_meals_eaten')
+    staff_name = models.CharField(max_length=150)
+    staff_role = models.CharField(max_length=60, blank=True)
+    approved_by = models.CharField(max_length=150, blank=True)
+    recorded_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name='staff_meals_recorded')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Staff meal {self.staff_name} - order {self.order_id}"
+
 
 class OrderItem(models.Model):
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='order_items')

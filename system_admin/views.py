@@ -2505,7 +2505,7 @@ def table_details(request, table_id):
     
     # Revenue statistics
     from django.db.models import Sum as _Sum
-    total_revenue = orders.aggregate(total=_Sum('total_amount'))['total'] or 0
+    total_revenue = orders.exclude(payment_status='staff_meal').aggregate(total=_Sum('total_amount'))['total'] or 0
     
     context = {
         'table': table,

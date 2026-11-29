@@ -64,6 +64,7 @@ ALL_FEATURES = [
     ('manage_orders',     'Manage Orders',            'Edit, update and modify existing orders', 'orders'),
     ('cancel_orders',     'Cancel Orders',            'Cancel pending orders before payment', 'orders'),
     ('transfer_orders',   'Transfer Table',           'Transfer orders between tables', 'orders'),
+    ('staff_meals',       'Staff Meals',              'Record food given to staff (not paid, not in sales; owner and manager always can)', 'orders'),
     ('request_bill',      'Request Bill',             'Request the bill on behalf of customers at a table', 'orders'),
     # Delivery
     ('view_delivery',     'View Delivery',            'View delivery orders and rider assignments', 'orders'),

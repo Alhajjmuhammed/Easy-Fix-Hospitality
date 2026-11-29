@@ -1,0 +1,125 @@
+{% extends 'admin_panel/base.html' %}
+{% load i18n %}
+
+{% block title %}{% translate "Staff Meals" %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+
+    <div class="d-flex align-items-center justify-content-between flex-wrap mb-4" style="gap:8px;">
+        <div>
+            <h1 class="h3 mb-0 text-gray-800"><i class="fas fa-utensils mr-2"></i>{% translate "Staff Meals" %}</h1>
+            <small class="text-muted">
+                {% if date_from == date_to %}{{ date_from }}{% else %}{{ date_from }} &mdash; {{ date_to }}{% endif %}
+                &middot; {% translate "Food given to staff. Not paid and not part of sales." %}
+            </small>
+        </div>
+        <div>
+            <a href="?period={{ period }}&date_from={{ date_from }}&date_to={{ date_to }}&export=csv" class="btn btn-outline-success btn-sm">
+                <i class="fas fa-file-csv mr-1"></i> {% translate "Export CSV" %}
+            </a>
+            <a href="{% url 'reports:dashboard' %}" class="btn btn-outline-secondary btn-sm">
+                <i class="fas fa-chart-bar mr-1"></i> {% translate "Sales Reports" %}
+            </a>
+        </div>
+    </div>
+
+    <div class="card shadow mb-4">
+        <div class="card-body py-2">
+            <form method="get" class="d-flex flex-wrap align-items-center" style="gap:8px;">
+                <div class="btn-group">
+                    <a href="?period=today" class="btn btn-sm {% if period == 'today' %}btn-primary{% else %}btn-outline-secondary{% endif %}">{% translate "Today" %}</a>
+                    <a href="?period=yesterday" class="btn btn-sm {% if period == 'yesterday' %}btn-primary{% else %}btn-outline-secondary{% endif %}">{% translate "Yesterday" %}</a>
+                    <a href="?period=week" class="btn btn-sm {% if period == 'week' %}btn-primary{% else %}btn-outline-secondary{% endif %}">{% translate "This Week" %}</a>
+                    <a href="?period=month" class="btn btn-sm {% if period == 'month' %}btn-primary{% else %}btn-outline-secondary{% endif %}">{% translate "This Month" %}</a>
+                </div>
+                <input type="hidden" name="period" value="custom">
+                <input type="date" name="date_from" value="{{ date_from }}" class="form-control form-control-sm" style="width:150px;">
+                <span class="text-muted">{% translate "to" %}</span>
+                <input type="date" name="date_to" value="{{ date_to }}" class="form-control form-control-sm" style="width:150px;">
+                <button type="submit" class="btn btn-sm btn-primary">{% translate "Show" %}</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-md-4 mb-3"><div class="card shadow h-100"><div class="card-body">
+            <div class="text-xs font-weight-bold text-uppercase text-muted">{% translate "Total value (menu price)" %}</div>
+            <div class="h4 mb-0 font-weight-bold">{{ currency_symbol }}{{ total_value|floatformat:2 }}</div>
+        </div></div></div>
+        <div class="col-md-4 mb-3"><div class="card shadow h-100"><div class="card-body">
+            <div class="text-xs font-weight-bold text-uppercase text-muted">{% translate "Staff meals" %}</div>
+            <div class="h4 mb-0 font-weight-bold">{{ total_meals }}</div>
+        </div></div></div>
+        <div class="col-md-4 mb-3"><div class="card shadow h-100"><div class="card-body">
+            <div class="text-xs font-weight-bold text-uppercase text-muted">{% translate "Items" %}</div>
+            <div class="h4 mb-0 font-weight-bold">{{ total_qty }}</div>
+        </div></div></div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-6 mb-4">
+            <div class="card shadow h-100">
+                <div class="card-header font-weight-bold">{% translate "By staff member" %}</div>
+                <div class="card-body p-0" style="overflow-x:auto;">
+                    <table class="table table-sm mb-0">
+                        <thead><tr><th>{% translate "Staff" %}</th><th>{% translate "Role" %}</th><th class="text-right">{% translate "Meals" %}</th><th class="text-right">{% translate "Items" %}</th><th class="text-right">{% translate "Value" %}</th></tr></thead>
+                        <tbody>
+                        {% for s in staff_rows %}
+                            <tr><td>{{ s.name }}</td><td>{{ s.role }}</td><td class="text-right">{{ s.meals }}</td><td class="text-right">{{ s.qty }}</td><td class="text-right">{{ currency_symbol }}{{ s.value|floatformat:2 }}</td></tr>
+                        {% empty %}
+                            <tr><td colspan="5" class="text-center text-muted py-3">{% translate "No staff meals in this period." %}</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6 mb-4">
+            <div class="card shadow h-100">
+                <div class="card-header font-weight-bold">{% translate "By item" %}</div>
+                <div class="card-body p-0" style="overflow-x:auto;">
+                    <table class="table table-sm mb-0">
+                        <thead><tr><th>{% translate "Item" %}</th><th class="text-right">{% translate "Quantity" %}</th><th class="text-right">{% translate "Value" %}</th></tr></thead>
+                        <tbody>
+                        {% for i in item_rows %}
+                            <tr><td>{{ i.name }}</td><td class="text-right">{{ i.qty }}</td><td class="text-right">{{ currency_symbol }}{{ i.value|floatformat:2 }}</td></tr>
+                        {% empty %}
+                            <tr><td colspan="3" class="text-center text-muted py-3">{% translate "No staff meals in this period." %}</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow mb-4">
+        <div class="card-header font-weight-bold">{% translate "All staff meals" %}</div>
+        <div class="card-body p-0" style="overflow-x:auto;">
+            <table class="table table-sm table-hover mb-0">
+                <thead><tr>
+                    <th>{% translate "Date" %}</th><th>{% translate "Order" %}</th><th>{% translate "Staff" %}</th>
+                    <th>{% translate "Approved by" %}</th><th>{% translate "Recorded by" %}</th><th>{% translate "Items" %}</th>
+                    <th class="text-right">{% translate "Value" %}</th>
+                </tr></thead>
+                <tbody>
+                {% for r in rows %}
+                    <tr>
+                        <td class="text-nowrap">{{ r.order.created_at|date:"Y-m-d H:i" }}</td>
+                        <td>{{ r.order.order_number }}</td>
+                        <td>{{ r.meal.staff_name }}{% if r.meal.staff_role %} <small class="text-muted">({{ r.meal.staff_role }})</small>{% endif %}</td>
+                        <td>{{ r.meal.approved_by }}</td>
+                        <td>{{ r.recorded_by }}</td>
+                        <td>{{ r.items }}</td>
+                        <td class="text-right">{{ currency_symbol }}{{ r.value|floatformat:2 }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="7" class="text-center text-muted py-3">{% translate "No staff meals in this period." %}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

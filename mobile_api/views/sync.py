@@ -259,11 +259,21 @@ def _sync_order_atomic(user, owner, data, offline_id):
             break
     else:
         _on = f'ORD-{uuid.uuid4().hex[:12].upper()}'
+    # Staff meal taken offline: it must never sync as a sale. Checked before anything is created.
+    staff_meal_info = None
+    if data.get('staff_meal') and not user.is_customer():
+        from django.core.exceptions import ValidationError as _VE
+        from orders.staff_meals import parse_staff_meal
+        try:
+            staff_meal_info = parse_staff_meal(data['staff_meal'], user)
+        except _VE as e:
+            return {'status': 'error', 'error': e.messages[0]}
     order = Order.objects.create(
         order_number=_on,
         table_info=table,
         ordered_by=user,
         status='pending',
+        payment_status='staff_meal' if staff_meal_info else 'unpaid',
         total_amount=total * (Decimal('1') + tax_rate),
         special_instructions=special,
         order_type=order_type,
@@ -323,9 +333,14 @@ def _sync_order_atomic(user, owner, data, offline_id):
         if _fee_rest is not None:
             order.delivery_fee, order.delivery_fee_taxed = _fee_rest.delivery_fee_for(actual_subtotal)
     order.total_amount = order.total_for_subtotal(actual_subtotal, tax_rate)
+    if staff_meal_info:
+        from orders.staff_meals import record_staff_meal, staff_meal_value
+        order.delivery_fee, order.delivery_fee_taxed = Decimal('0.00'), False
+        order.total_amount = staff_meal_value(actual_subtotal)
+        record_staff_meal(order, staff_meal_info, user)
     order.save(update_fields=['total_amount', 'delivery_fee', 'delivery_fee_taxed'])
 
-    if table is not None:
+    if table is not None and not staff_meal_info:
         table.is_available = False
         table.save(update_fields=['is_available'])
 
@@ -408,6 +423,10 @@ def _sync_order_append(user, owner, data, offline_id, existing_order_id):
         return {'status': 'error', 'error': f'Cannot add items to an order with status {order.status}.'}
     if order.payment_status == 'paid':
         return {'status': 'error', 'error': 'Cannot add items to a fully paid order.'}
+    if order.payment_status == 'staff_meal':
+        from orders.staff_meals import can_record_staff_meal
+        if not can_record_staff_meal(user):
+            return {'status': 'error', 'error': "You don't have permission to record staff meals."}
 
     items = data.get('items', [])
     if not items or not isinstance(items, list):
@@ -585,6 +604,8 @@ def _sync_payment(user, owner, data):
         PAYMENT_BLOCKED_STATUSES = {'cancelled', 'customer_refused', 'kitchen_error', 'quality_issue', 'wasted'}
         if order.status in PAYMENT_BLOCKED_STATUSES:
             return {'status': 'error', 'error': f'Cannot process payment for a {order.status} order.'}
+        if order.payment_status == 'staff_meal':
+            return {'status': 'error', 'error': 'This is a staff meal: it is not paid.'}
         already_paid = order.payments.filter(is_voided=False).aggregate(t=_Sum2('amount'))['t'] or Decimal('0.00')
         remaining = order.total_amount - already_paid
         capped = None

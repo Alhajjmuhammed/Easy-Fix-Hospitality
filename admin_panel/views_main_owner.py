@@ -86,7 +86,7 @@ def main_owner_dashboard(request):
         # cancelled/refused/wasted orders.
         order_stats[restaurant.id] = Order.objects.filter(restaurant_orders_q(restaurant)).aggregate(
             orders_count=Count('id'),
-            today_revenue=Sum('total_amount', filter=Q(created_at__date=today) & ~Q(status__in=NON_REVENUE_STATUSES)),
+            today_revenue=Sum('total_amount', filter=Q(created_at__date=today) & ~Q(status__in=NON_REVENUE_STATUSES) & ~Q(payment_status='staff_meal')),
             pending_orders=Count('id', filter=Q(status='pending')),
         )
 
@@ -197,7 +197,7 @@ def branch_reports(request):
             pass
     
     # Calculate metrics — sales only (cancelled / not-sold orders are not revenue)
-    sold = orders.exclude(status__in=NON_REVENUE_STATUSES)
+    sold = orders.exclude(status__in=NON_REVENUE_STATUSES).exclude(payment_status='staff_meal')
     total_orders = sold.count()
     total_revenue = sold.aggregate(total=Sum('total_amount'))['total'] or 0
     average_order = total_revenue / total_orders if total_orders > 0 else 0
@@ -339,7 +339,7 @@ def branch_detail(request, restaurant_id):
     
     # Branch statistics — this restaurant's own orders; revenue counts sales only
     orders = Order.objects.filter(restaurant_orders_q(restaurant))
-    sold = orders.exclude(status__in=NON_REVENUE_STATUSES)
+    sold = orders.exclude(status__in=NON_REVENUE_STATUSES).exclude(payment_status='staff_meal')
 
     total_orders = sold.count()
     total_revenue = sold.aggregate(total=Sum('total_amount'))['total'] or 0

@@ -150,6 +150,8 @@ def prepare_redeem(order, amount, code):
     spend the same points at once."""
     if order.status in NOT_PAYABLE_STATUSES:
         raise ValidationError('This order is cancelled.')
+    if order.payment_status == 'staff_meal':
+        raise ValidationError('This is a staff meal: it is not paid.')
     owner = business_owner(_order_owner(order))
     program = LoyaltyProgram.objects.select_for_update().filter(owner=owner, enabled=True).first()
     if program is None:

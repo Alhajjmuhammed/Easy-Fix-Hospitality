@@ -88,7 +88,7 @@ def cc_reports(request):
         ordered_by=request.user,
         created_at__gte=_start_dt,
         created_at__lt=_end_dt,
-    ).exclude(status__in=NOT_SOLD).distinct()   # cancelled / not-sold orders are not sales (as on the web)
+    ).exclude(status__in=NOT_SOLD).exclude(payment_status='staff_meal').distinct()   # cancelled / not-sold orders are not sales (as on the web)
 
     # --- Payment-status filter ---
     payment_status = request.GET.get('payment_status', 'all')
@@ -242,7 +242,7 @@ def owner_reports(request):
         table_q,
         created_at__gte=_start_dt,
         created_at__lt=_end_dt,
-    ).exclude(status__in=NOT_SOLD).distinct().select_related('table_info', 'ordered_by').prefetch_related('order_items', 'payments')
+    ).exclude(status__in=NOT_SOLD).exclude(payment_status='staff_meal').distinct().select_related('table_info', 'ordered_by').prefetch_related('order_items', 'payments')
 
     payment_status = request.GET.get('payment_status', 'all')
     if payment_status in ('paid', 'unpaid', 'partial'):
@@ -405,7 +405,7 @@ def cashier_reports(request):
         _tq,
         created_at__gte=_start_dt,
         created_at__lt=_end_dt,
-    ).exclude(status__in=NOT_SOLD).distinct()   # cancelled / not-sold orders are not sales (as on the web)
+    ).exclude(status__in=NOT_SOLD).exclude(payment_status='staff_meal').distinct()   # cancelled / not-sold orders are not sales (as on the web)
 
     payment_status_filter = request.GET.get('payment_status', 'all')
     if payment_status_filter in ('paid', 'unpaid', 'partial'):

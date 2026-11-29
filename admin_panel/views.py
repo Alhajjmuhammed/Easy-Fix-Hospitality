@@ -341,7 +341,7 @@ def admin_dashboard(request):
             _restaurant_q = restaurant_orders_q(current_restaurant)
             _stats = Order.objects.filter(_restaurant_q).aggregate(
                 recent_orders=Count('id', filter=Q(created_at__gte=seven_days_ago)),
-                today_revenue=Sum('total_amount', filter=Q(created_at__date=today) & ~Q(status__in=NON_REVENUE_STATUSES)),
+                today_revenue=Sum('total_amount', filter=Q(created_at__date=today) & ~Q(status__in=NON_REVENUE_STATUSES) & ~Q(payment_status='staff_meal')),
                 pending_orders=Count('id', filter=Q(status='pending')),
             )
             recent_orders = _stats['recent_orders'] or 0
@@ -359,7 +359,7 @@ def admin_dashboard(request):
             )
             _stats = Order.objects.filter(_owner_q).aggregate(
                 recent_orders=Count('id', filter=Q(created_at__gte=seven_days_ago)),
-                today_revenue=Sum('total_amount', filter=Q(created_at__date=today) & ~Q(status__in=NON_REVENUE_STATUSES)),
+                today_revenue=Sum('total_amount', filter=Q(created_at__date=today) & ~Q(status__in=NON_REVENUE_STATUSES) & ~Q(payment_status='staff_meal')),
                 pending_orders=Count('id', filter=Q(status='pending')),
             )
             recent_orders = _stats['recent_orders'] or 0
@@ -379,7 +379,7 @@ def admin_dashboard(request):
                 )
                 _stats = Order.objects.filter(_oq_fb).aggregate(
                     recent_orders=Count('id', filter=Q(created_at__gte=seven_days_ago)),
-                    today_revenue=Sum('total_amount', filter=Q(created_at__date=today) & ~Q(status__in=NON_REVENUE_STATUSES)),
+                    today_revenue=Sum('total_amount', filter=Q(created_at__date=today) & ~Q(status__in=NON_REVENUE_STATUSES) & ~Q(payment_status='staff_meal')),
                     pending_orders=Count('id', filter=Q(status='pending')),
                 )
                 recent_orders = _stats['recent_orders'] or 0
@@ -389,7 +389,7 @@ def admin_dashboard(request):
                 # Administrator - all data — 1 aggregate instead of 3 queries
                 _stats = Order.objects.aggregate(
                     recent_orders=Count('id', filter=Q(created_at__gte=seven_days_ago)),
-                    today_revenue=Sum('total_amount', filter=Q(created_at__date=today) & ~Q(status__in=NON_REVENUE_STATUSES)),
+                    today_revenue=Sum('total_amount', filter=Q(created_at__date=today) & ~Q(status__in=NON_REVENUE_STATUSES) & ~Q(payment_status='staff_meal')),
                     pending_orders=Count('id', filter=Q(status='pending')),
                 )
                 recent_orders = _stats['recent_orders'] or 0

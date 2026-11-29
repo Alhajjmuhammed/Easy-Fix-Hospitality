@@ -23,6 +23,7 @@ class UserSerializer(serializers.ModelSerializer):
     delivery_fee = serializers.SerializerMethodField()
     delivery_fee_taxable = serializers.SerializerMethodField()
     free_delivery_minimum = serializers.SerializerMethodField()
+    can_staff_meal = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -30,8 +31,16 @@ class UserSerializer(serializers.ModelSerializer):
             'id', 'username', 'email', 'first_name', 'last_name',
             'phone_number', 'address', 'date_joined', 'last_login',
             'role_name', 'restaurant_name', 'restaurant_logo_url', 'currency_code', 'currency_symbol', 'tax_rate',
-            'delivery_fee', 'delivery_fee_taxable', 'free_delivery_minimum',
+            'delivery_fee', 'delivery_fee_taxable', 'free_delivery_minimum', 'can_staff_meal',
         ]
+
+    def get_can_staff_meal(self, obj):
+        """May this person record staff meals (owner/manager, or the permission)?"""
+        try:
+            from orders.staff_meals import can_record_staff_meal
+            return can_record_staff_meal(obj)
+        except Exception:
+            return False
 
     def get_delivery_fee(self, obj):
         row = self._get_restaurant_row(obj)
@@ -385,7 +394,23 @@ class OrderSerializer(serializers.ModelSerializer):
             'special_instructions', 'reason_if_cancelled',
             'created_at', 'updated_at',
             'items', 'payments', 'pending_bill_requested', 'pending_bill_requested_at',
+            'is_staff_meal', 'staff_meal',
         ]
+
+    is_staff_meal = serializers.SerializerMethodField()
+    staff_meal = serializers.SerializerMethodField()
+
+    def get_is_staff_meal(self, obj):
+        return obj.payment_status == 'staff_meal'
+
+    def get_staff_meal(self, obj):
+        """Who ate it (staff meals only): {staff_name, staff_role, approved_by}."""
+        if obj.payment_status != 'staff_meal':
+            return None
+        meal = getattr(obj, 'staff_meal', None)
+        if meal is None:
+            return None
+        return {'staff_name': meal.staff_name, 'staff_role': meal.staff_role, 'approved_by': meal.approved_by}
 
     def get_table_number(self, obj):
         return obj.table_info.tbl_no if obj.table_info else 'N/A'
@@ -486,6 +511,8 @@ class OrderSerializer(serializers.ModelSerializer):
             return 0.0
 
     def get_balance_due(self, obj):
+        if obj.payment_status == 'staff_meal':
+            return 0.0                       # a staff meal is never paid: nothing is owed
         try:
             total = self.get_total(obj)
             paid = self.get_total_paid(obj)
@@ -545,6 +572,8 @@ class PlaceOrderSerializer(serializers.Serializer):
     delivery_phone = serializers.CharField(allow_blank=True, allow_null=True, required=False, default='', max_length=30)
     delivery_lat = serializers.FloatField(required=False, allow_null=True, default=None)
     delivery_lng = serializers.FloatField(required=False, allow_null=True, default=None)
+    # Staff meal: {staff_id | staff_name, staff_role?, approved_by?} (checked in the view)
+    staff_meal = serializers.DictField(required=False, allow_null=True, default=None)
 
     def validate_order_type(self, value):
         if value is None:

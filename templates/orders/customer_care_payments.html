@@ -204,7 +204,7 @@
                                         <td>
                                             {% with feats=request.user.visible_features %}
                                             <div class="btn-group-vertical btn-group-sm">
-                                                {% if order.payment_status != 'paid' %}
+                                                {% if order.payment_status != 'paid' and order.payment_status != 'staff_meal' %}
                                                 {% if 'process_payments' in feats %}
                                                 <button class="btn btn-success btn-sm mb-1"
                                                         onclick="processPayment('{{ order.id }}', '{{ order.order_number|escapejs }}', {{ order.balance|default:order.total_amount|escapejs }})">

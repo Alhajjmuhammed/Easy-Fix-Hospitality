@@ -356,6 +356,8 @@ def process_payment(request, order_id):
         # Never take money for an order that was cancelled (same rule as mobile money and loyalty)
         if order.status in NOT_PAYABLE_STATUSES:
             return JsonResponse({'error': 'This order is cancelled and cannot be paid.'}, status=400)
+        if order.payment_status == 'staff_meal':
+            return JsonResponse({'error': 'This is a staff meal: it is not paid.'}, status=400)
 
         # Better amount handling and validation
         amount_input = data.get('amount', '0')
@@ -773,7 +775,8 @@ def cancel_order(request, order_id):
         from orders.stock import give_back_order
         give_back_order(order)                 # call before the status changes
         order.status = 'cancelled'
-        order.payment_status = 'unpaid'
+        if order.payment_status != 'staff_meal':      # a cancelled staff meal stays a staff meal
+            order.payment_status = 'unpaid'
         order.reason_if_cancelled = cancel_reason
         # Release the table when order is cancelled
         order.release_table()
@@ -1040,6 +1043,12 @@ def print_bill(request, order_id):
     total_paid = order.payments.filter(is_voided=False).aggregate(
         total=Sum('amount'))['total'] or Decimal('0.00')
     
+    if order.payment_status == 'staff_meal':
+        # No bill for a staff meal: print its slip (no prices) instead
+        from orders.printing import print_staff_meal_slip
+        if print_staff_meal_slip(order):
+            return JsonResponse({'success': True, 'message': 'Staff meal slip sent to the printer.'})
+        return JsonResponse({'error': 'Could not print the staff meal slip.'}, status=400)
     if total_paid >= order.total_amount:
         return JsonResponse({'error': 'Order is already fully paid. Use receipt instead.'}, status=400)
     
@@ -1166,7 +1175,7 @@ def cashier_reports(request):
     
     # Calculate statistics via DB aggregation (no Python iteration over orders)
     from django.db.models import Case, When, Value, DecimalField
-    revenue_qs = Order.objects.filter(id__in=order_ids).exclude(status__in=NOT_PAYABLE_STATUSES)  # no cancelled / wasted orders
+    revenue_qs = Order.objects.filter(id__in=order_ids).exclude(status__in=NOT_PAYABLE_STATUSES).exclude(payment_status='staff_meal')  # no cancelled / wasted orders, no staff meals
     agg = revenue_qs.aggregate(
         total_revenue=Sum('total_amount'),
         total_orders_count=Count('id'),

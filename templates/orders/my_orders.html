@@ -278,6 +278,8 @@
                 <span class="order-total">{% currency_symbol %}{{ order.total_amount|floatformat:2 }}</span>
                 {% if order.payment_status == 'paid' %}
                 <span class="pay-chip pay-paid"><i class="bi bi-check-circle-fill"></i> {% translate "Paid" %}</span>
+                {% elif order.payment_status == 'staff_meal' %}
+                <span class="pay-chip pay-pend">{% translate "Staff meal" %}</span>
                 {% else %}
                 <span class="pay-chip pay-pend">{% translate "Unpaid" %}</span>
                 {% endif %}
@@ -289,6 +291,8 @@
             <div class="order-total">{% currency_symbol %}{{ order.total_amount|floatformat:2 }}</div>
             {% if order.payment_status == 'paid' %}
             <span class="pay-chip pay-paid"><i class="bi bi-check-circle-fill me-1"></i>{% translate "Paid" %}</span>
+            {% elif order.payment_status == 'staff_meal' %}
+            <span class="pay-chip pay-pend">{% translate "Staff meal" %}</span>
             {% else %}
             <span class="pay-chip pay-pend">{% translate "Unpaid" %}</span>
             {% endif %}

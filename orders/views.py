@@ -816,6 +816,23 @@ def place_order(request):
             # Same cart submitted twice within seconds (double tap): place it once
             messages.info(request, 'Your order is already being placed. Please wait a moment.')
             return redirect('orders:my_orders' if request.user.is_customer() else 'orders:select_table')
+        # Staff meal (owner/manager, or cashier/customer care with the permission): checked
+        # before anything is written, so a mistake keeps the cart and shows the message
+        staff_meal_info = None
+        if form.is_valid() and request.POST.get('staff_meal') == 'on' and not request.user.is_customer():
+            from django.core.exceptions import ValidationError as _VE
+            from .staff_meals import parse_staff_meal
+            try:
+                staff_meal_info = parse_staff_meal({
+                    'staff_id': request.POST.get('staff_meal_staff', ''),
+                    'staff_name': request.POST.get('staff_meal_name', ''),
+                    'staff_role': request.POST.get('staff_meal_role', ''),
+                    'approved_by': request.POST.get('staff_meal_approved_by', ''),
+                }, request.user)
+            except _VE as e:
+                messages.error(request, e.messages[0])
+                return redirect('orders:place_order')
+        _pay_status = 'staff_meal' if staff_meal_info else 'unpaid'
         if form.is_valid():
             try:
                 with transaction.atomic():
@@ -883,6 +900,7 @@ def place_order(request):
                             status='pending',
                             order_type=order_type_session,
                             restaurant_owner=current_restaurant,
+                            payment_status=_pay_status,
                             delivery_address=delivery_address,
                             delivery_phone=delivery_phone,
                             delivery_lat=Decimal(request.session['delivery_lat']) if order_type_session == 'delivery' and request.session.get('delivery_lat') else None,
@@ -909,6 +927,7 @@ def place_order(request):
                             special_instructions=special_instructions,
                             status='pending',
                             order_type='dine-in',
+                            payment_status=_pay_status,   # a staff meal never occupies the table
                         )
 
                     # Create order items - verify each product belongs to restaurant
@@ -949,6 +968,12 @@ def place_order(request):
                     order.total_amount = Order.compute_total(
                         food_subtotal, tax_rate, order.delivery_fee, order.delivery_fee_taxed
                     )
+                    if staff_meal_info:
+                        # Staff are not charged: the meal is worth its menu price (no tax, no fee)
+                        from .staff_meals import record_staff_meal, staff_meal_value
+                        order.delivery_fee, order.delivery_fee_taxed = Decimal('0.00'), False
+                        order.total_amount = staff_meal_value(food_subtotal)
+                        record_staff_meal(order, staff_meal_info, request.user)
                     order.save()
                     # --- transaction ends here, order is committed to DB ---
 
@@ -1137,6 +1162,11 @@ def place_order(request):
         'base_template': base_template,
         'customer_care_staff': customer_care_staff,
     }
+    # Staff meal option (owner/manager always; cashier/customer care with the permission)
+    from .staff_meals import can_record_staff_meal, staff_choices
+    if can_record_staff_meal(request.user):
+        context['can_staff_meal'] = True
+        context['staff_meal_choices'] = staff_choices(request.user)
 
     return render(request, 'orders/place_order.html', context)
 
@@ -4330,7 +4360,7 @@ def customer_care_reports(request):
         (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner=owner) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner=owner)) |
         (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner__in=managed_owner_ids(owner)) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner__in=managed_owner_ids(owner))),
         ordered_by=request.user,
-    ).exclude(status__in=NOT_SOLD).distinct()   # cancelled / not-sold orders are not sales (as in the web reports)
+    ).exclude(status__in=NOT_SOLD).exclude(payment_status='staff_meal').distinct()   # cancelled / not-sold orders and staff meals are not sales
     
     # Apply period filter — use local EAT date so midnight-to-3am orders aren't lost
     from django.utils.timezone import localtime
@@ -4683,6 +4713,8 @@ def cancel_order_item(request, item_id):
             subtotal = sum(oi.get_subtotal() for oi in order.order_items.select_related('product').all()
                            if oi.pk != item.pk)
             new_total = order.total_for_subtotal(subtotal, tax_rate)
+            if order.payment_status == 'staff_meal':
+                new_total = subtotal                    # staff meals: menu value, no tax or fee
             paid = order.payments.filter(is_voided=False).aggregate(t=Sum('amount'))['t'] or Decimal('0')
             if new_total < paid:
                 # Removing it would leave the customer owed money: void/refund at the cashier first
@@ -4693,7 +4725,8 @@ def cancel_order_item(request, item_id):
             # Delete the item
             item.delete()
             order.total_amount = new_total
-            order.payment_status = ('paid' if paid >= new_total else 'partial') if paid > 0 else 'unpaid'
+            if order.payment_status != 'staff_meal':   # a staff meal stays a staff meal
+                order.payment_status = ('paid' if paid >= new_total else 'partial') if paid > 0 else 'unpaid'
             if order.payment_status == 'paid':
                 order.release_table()                  # fully paid now: the table is free (as the app does)
             order.save(update_fields=['total_amount', 'payment_status'])

@@ -56,6 +56,46 @@
                             </div>
                         {% endif %}
                     </div>
+
+                    {% if can_staff_meal %}
+                    <div class="card mb-4 border-warning">
+                        <div class="card-body">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="staff_meal" id="staff_meal" onchange="document.getElementById('staff-meal-fields').hidden = !this.checked;">
+                                <label class="form-check-label fw-semibold" for="staff_meal">
+                                    <i class="bi bi-people me-1"></i> {% translate "Staff meal (not paid, not a sale)" %}
+                                </label>
+                            </div>
+                            <div id="staff-meal-fields" class="mt-3" hidden>
+                                <div class="mb-2">
+                                    <label for="staff_meal_staff" class="form-label">{% translate "Staff member" %}</label>
+                                    <select name="staff_meal_staff" id="staff_meal_staff" class="form-select" onchange="document.getElementById('staff-meal-other').hidden = this.value !== 'other';">
+                                        <option value="">— {% translate "Choose" %} —</option>
+                                        {% for s in staff_meal_choices %}
+                                        <option value="{{ s.id }}">{{ s.name }}{% if s.role %} ({{ s.role }}){% endif %}</option>
+                                        {% endfor %}
+                                        <option value="other">{% translate "Not in the list" %}</option>
+                                    </select>
+                                </div>
+                                <div id="staff-meal-other" class="mb-2" hidden>
+                                    <label for="staff_meal_name" class="form-label">{% translate "Full name" %}</label>
+                                    <input type="text" name="staff_meal_name" id="staff_meal_name" class="form-control" maxlength="150">
+                                </div>
+                                <div class="row g-2">
+                                    <div class="col-sm-6">
+                                        <label for="staff_meal_role" class="form-label">{% translate "Role (optional)" %}</label>
+                                        <input type="text" name="staff_meal_role" id="staff_meal_role" class="form-control" maxlength="60">
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <label for="staff_meal_approved_by" class="form-label">{% translate "Approved by (optional)" %}</label>
+                                        <input type="text" name="staff_meal_approved_by" id="staff_meal_approved_by" class="form-control" maxlength="150">
+                                    </div>
+                                </div>
+                                <div class="form-text">{% translate "The food is prepared and stock goes down as usual. Nothing is charged, it is not counted in sales, and a staff meal slip without prices is printed." %}</div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
                     
                     <div class="card mb-4">
                         <div class="card-header">

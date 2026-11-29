@@ -417,6 +417,8 @@ document.addEventListener('DOMContentLoaded', function () {
                         <span class="badge" style="background:#d1e7dd;color:#0a3622;">{% translate "Paid" %}</span>
                         {% elif order.payment_status == 'partial' %}
                         <span class="badge bg-info">{% translate "Partial" %}</span>
+                        {% elif order.payment_status == 'staff_meal' %}
+                        <span class="badge bg-warning text-dark">{% translate "Staff meal" %}</span>
                         {% else %}
                         <span class="badge" style="background:#fff3cd;color:#856404;">{% translate "Pending" %}</span>
                         {% endif %}
@@ -456,7 +458,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     </a>
                     {% endif %}
 
-                    {% if order.status == 'served' and order.payment_status != 'paid' and not is_remote_order and order.table_info %}
+                    {% if order.status == 'served' and order.payment_status != 'paid' and order.payment_status != 'staff_meal' and not is_remote_order and order.table_info %}
                         {% if pending_bill_request %}
                         <button class="btn btn-secondary rounded-pill" disabled>
                             <i class="bi bi-clock me-1"></i>{% translate "Bill Requested" %}

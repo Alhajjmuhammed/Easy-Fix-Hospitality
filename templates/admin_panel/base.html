@@ -750,7 +750,7 @@
 
                     <!-- Reports -->
                     {% if 'view_reports' in feats %}
-                    <a class="nav-link {% if request.resolver_match.namespace == 'reports' and request.resolver_match.url_name != 'money_flow' %}active{% endif %}" href="{% url 'reports:dashboard' %}" data-tooltip="{% translate 'Sales Reports' %}">
+                    <a class="nav-link {% if request.resolver_match.namespace == 'reports' and request.resolver_match.url_name != 'money_flow' and request.resolver_match.url_name != 'staff_meals' %}active{% endif %}" href="{% url 'reports:dashboard' %}" data-tooltip="{% translate 'Sales Reports' %}">
                         <i class="fas fa-chart-bar"></i>
                         <span>{% translate "Sales Reports" %}</span>
                     </a>
@@ -758,6 +758,12 @@
                         <i class="fas fa-money-bill-wave"></i>
                         <span>{% translate "Money Flow" %}</span>
                     </a>
+                    {% if not user.is_customer_care %}
+                    <a class="nav-link {% if request.resolver_match.url_name == 'staff_meals' %}active{% endif %}" href="{% url 'reports:staff_meals' %}" data-tooltip="{% translate 'Staff Meals' %}">
+                        <i class="fas fa-utensils"></i>
+                        <span>{% translate "Staff Meals" %}</span>
+                    </a>
+                    {% endif %}
                     {% endif %}
                     {% endif %}
 

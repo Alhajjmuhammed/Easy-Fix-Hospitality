@@ -451,6 +451,8 @@ def start_charge(order, phone, amount, user, callback_url, network=''):
         locked = Order.objects.select_for_update(of=('self',)).get(pk=order.pk)
         if locked.status in NOT_PAYABLE_STATUSES:
             raise ValidationError('This order is cancelled.')
+        if locked.payment_status == 'staff_meal':
+            raise ValidationError('This is a staff meal: it is not paid.')
         due = balance_due(locked)
         if amount <= 0 or amount > due:
             raise ValidationError(f'The amount must be between 0 and the balance due ({due}).')

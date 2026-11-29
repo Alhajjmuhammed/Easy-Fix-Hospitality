@@ -25,7 +25,7 @@ def orders_for_owner(owner):
     """Orders of this restaurant (same rule as the payment screens); sold ones only."""
     from orders.models import Order
     from cashier.views_loyalty import _staff_order_q
-    return Order.objects.filter(_staff_order_q(owner)).exclude(status__in=NOT_SOLD).distinct()
+    return Order.objects.filter(_staff_order_q(owner)).exclude(status__in=NOT_SOLD).exclude(payment_status='staff_meal').distinct()
 
 
 def _start_of(day):
@@ -52,7 +52,7 @@ def build(owner, today=None):
     # (no DISTINCT: a repeated row can't change the minimum, and DISTINCT over all history is slow)
     from cashier.views_loyalty import _staff_order_q
     first_sale = Order.objects.filter(_staff_order_q(owner), created_at__lt=_start_of(today)) \
-        .exclude(status__in=NOT_SOLD).order_by().aggregate(m=Min('created_at'))['m'] if daily else None
+        .exclude(status__in=NOT_SOLD).exclude(payment_status='staff_meal').order_by().aggregate(m=Min('created_at'))['m'] if daily else None
     first_day = timezone.localtime(first_sale).date() if first_sale else None
     days_of_history = (today - first_day).days if first_day else 0
 

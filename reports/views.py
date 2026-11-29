@@ -282,7 +282,7 @@ def dashboard(request):
         orders = orders.filter(ordered_by=request.user)
 
     # Cancelled / refused / spoilt orders are not sales
-    orders = orders.exclude(status__in=NOT_SOLD)
+    orders = orders.exclude(status__in=NOT_SOLD).exclude(payment_status='staff_meal')
     
     # Apply period filter using timezone-aware datetime boundaries.
     # PostgreSQL extracts __date in UTC; orders placed between midnight-3am local (UTC+3)
@@ -869,7 +869,7 @@ def export_csv(request):
         orders = orders.filter(ordered_by=request.user)
 
     # Cancelled / refused / spoilt orders are not sales
-    orders = orders.exclude(status__in=NOT_SOLD)
+    orders = orders.exclude(status__in=NOT_SOLD).exclude(payment_status='staff_meal')
     
     # Apply period filter using timezone-aware datetime boundaries.
     # PostgreSQL extracts __date in UTC; orders placed between midnight-3am local (UTC+3)
@@ -1433,7 +1433,7 @@ def export_pdf(request):
         orders = orders.filter(ordered_by=request.user)
 
     # Cancelled / refused / spoilt orders are not sales
-    orders = orders.exclude(status__in=NOT_SOLD)
+    orders = orders.exclude(status__in=NOT_SOLD).exclude(payment_status='staff_meal')
     
     # Apply period filter using timezone-aware datetime boundaries.
     # PostgreSQL extracts __date in UTC; orders placed between midnight-3am local (UTC+3)
@@ -2078,7 +2078,7 @@ def money_flow(request):
     _mf_start = timezone.make_aware(datetime.combine(date_from, datetime.min.time()))
     _mf_end   = timezone.make_aware(datetime.combine(date_to + timedelta(days=1), datetime.min.time()))
     orders_qs = orders_qs.filter(created_at__gte=_mf_start, created_at__lt=_mf_end)
-    sold_qs = orders_qs.exclude(status__in=NOT_SOLD)   # cancelled / refused / spoilt are not sales
+    sold_qs = orders_qs.exclude(status__in=NOT_SOLD).exclude(payment_status='staff_meal')   # cancelled / refused / spoilt are not sales
 
     sales_revenue      = sold_qs.filter(payment_status='paid').aggregate(t=Sum('total_amount'))['t'] or 0
     sales_unpaid       = sold_qs.filter(payment_status='unpaid').aggregate(t=Sum('total_amount'))['t'] or 0

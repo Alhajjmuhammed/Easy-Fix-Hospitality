@@ -324,6 +324,16 @@ def _place_order(request):
     user = request.user
     offline_id = safe_client_id(data.get('offline_id', ''))
 
+    # Staff meal (owner/manager, or cashier/customer care with the permission)
+    staff_meal_info = None
+    if data.get('staff_meal') and not user.is_customer():
+        from django.core.exceptions import ValidationError as _VE
+        from orders.staff_meals import parse_staff_meal
+        try:
+            staff_meal_info = parse_staff_meal(data['staff_meal'], user)
+        except _VE as e:
+            return Response({'error': e.messages[0]}, status=status.HTTP_400_BAD_REQUEST)
+
     if not offline_id:
         logger.warning(
             'PlaceOrder called without offline_id by user %s — '
@@ -554,12 +564,18 @@ def _place_order(request):
             if _fee_rest is not None:
                 delivery_fee, delivery_fee_taxed = _fee_rest.delivery_fee_for(food_subtotal)
         total_amount = Order.compute_total(food_subtotal, tax_rate, delivery_fee, delivery_fee_taxed)
+        if staff_meal_info:
+            # Staff are not charged: menu value only, no tax or delivery fee
+            from orders.staff_meals import staff_meal_value
+            delivery_fee, delivery_fee_taxed = _Dec('0.00'), False
+            total_amount = staff_meal_value(food_subtotal)
 
         order = Order.objects.create(
             order_number=order_number,
             table_info=table,
             ordered_by=user,
             status='pending',
+            payment_status='staff_meal' if staff_meal_info else 'unpaid',
             total_amount=total_amount,
             delivery_fee=delivery_fee,
             delivery_fee_taxed=delivery_fee_taxed,
@@ -581,8 +597,11 @@ def _place_order(request):
                 unit_price=item['unit_price'],
             )
             take_for_item(_line)               # stock never below 0; the line records what it took
-        # Mark table unavailable only for dine-in orders
-        if table is not None:
+        if staff_meal_info:
+            from orders.staff_meals import record_staff_meal
+            record_staff_meal(order, staff_meal_info, user)
+        # Mark table unavailable only for dine-in orders (a staff meal never holds the table)
+        if table is not None and not staff_meal_info:
             table.is_available = False
             table.save(update_fields=['is_available'])
         # --- transaction commits here ---
@@ -859,6 +878,12 @@ def print_bill(request, order_id):
     from django.db.models import Sum as _Sum
     total_paid = order.payments.filter(is_voided=False).aggregate(
         total=_Sum('amount'))['total'] or Decimal('0.00')
+    if order.payment_status == 'staff_meal':
+        # No bill for a staff meal: print its slip (no prices) instead
+        from orders.printing import print_staff_meal_slip
+        if print_staff_meal_slip(order):
+            return Response({'success': True, 'message': 'Staff meal slip sent to the printer.'})
+        return Response({'success': False, 'message': 'Could not print the staff meal slip.'})
     if total_paid >= order.total_amount:
         return Response({'error': 'Order is already fully paid. Use receipt instead.'}, status=400)
 
@@ -1238,6 +1263,10 @@ def add_items_to_order(request, order_id):
     # customer can order more (e.g. dessert) after the main course has been served.
     if order.status == 'cancelled':
         return Response({'error': 'Cannot add items to a cancelled order.'}, status=400)
+    if order.payment_status == 'staff_meal':
+        from orders.staff_meals import can_record_staff_meal
+        if not can_record_staff_meal(request.user):
+            return Response({'error': "You don't have permission to record staff meals."}, status=403)
 
     # Prevent adding items to an already-paid order — mirrors the web's
     # payment_status__in=['unpaid', 'partial'] guard in handle_add_to_existing_order.
@@ -1535,6 +1564,8 @@ def cancel_order_item(request, item_id):
             if oi.pk != item.pk
         )
         new_total = order.total_for_subtotal(subtotal, tax_rate)
+        if order.payment_status == 'staff_meal':
+            new_total = subtotal                        # staff meals: menu value, no tax or fee
         from django.db.models import Sum as _Sum
         paid = order.payments.filter(is_voided=False).aggregate(t=_Sum('amount'))['t'] or _Dec('0')
         if new_total < paid:
@@ -1547,7 +1578,8 @@ def cancel_order_item(request, item_id):
         item.delete()
         order.total_amount = new_total
         _was_paid = order.payment_status == 'paid'
-        order.payment_status = ('paid' if paid >= new_total else 'partial') if paid > 0 else 'unpaid'
+        if order.payment_status != 'staff_meal':       # a staff meal stays a staff meal
+            order.payment_status = ('paid' if paid >= new_total else 'partial') if paid > 0 else 'unpaid'
         if order.payment_status == 'paid' and not _was_paid:
             order.release_table()  # same as a completing payment
         order.save(update_fields=['total_amount', 'payment_status', 'updated_at'])

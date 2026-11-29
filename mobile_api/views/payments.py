@@ -152,6 +152,8 @@ def _process_payment(request):
         from cashier.mobile_money import NOT_PAYABLE_STATUSES
         if order.status in NOT_PAYABLE_STATUSES:     # cancelled / wasted / refused: same rule as the web
             return Response({'error': 'Cannot process payment for a cancelled order.'}, status=400)
+        if order.payment_status == 'staff_meal':
+            return Response({'error': 'This is a staff meal: it is not paid.'}, status=400)
 
         # Re-read total_paid inside the lock so the overpayment check is race-free
         total_paid = order.payments.filter(is_voided=False).aggregate(

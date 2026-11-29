@@ -20,6 +20,7 @@ class PrintJob(models.Model):
         ('bill', 'Bill / Pre-Payment Receipt'),
         ('buffet', 'Buffet Order Ticket'),
         ('service', 'Service Order Ticket'),
+        ('staff_meal', 'Staff Meal Slip'),
     ]
     
     STATUS_CHOICES = [
