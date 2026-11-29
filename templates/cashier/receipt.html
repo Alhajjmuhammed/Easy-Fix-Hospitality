@@ -271,8 +271,8 @@
     <div class="container">
         <div class="receipt-container">
             {% if is_reprint %}<div style="border:2px dashed #000;text-align:center;font-weight:bold;padding:4px;margin:0 0 6px;">*** {% translate "REPRINT - COPY" %} ***<br>{% blocktranslate with n=payment.id|stringformat:"06d" %}Duplicate of receipt #{{ n }}{% endblocktranslate %}</div>{% endif %}
-            {% if sent_to_printer %}<div class="no-print" style="background:#d1e7dd;color:#0f5132;text-align:center;font-weight:bold;padding:8px;margin:0 0 6px;border-radius:4px;">&#10003; {% translate "Copy sent to the receipt printer. Nothing else to do." %}</div>{% endif %}
-            {% if send_attempted and not sent_to_printer %}<div class="no-print" style="background:#f8d7da;color:#842029;text-align:center;font-weight:bold;padding:8px;margin:0 0 6px;border-radius:4px;">{% if print_client_missing %}{% translate "The Print Client is not running, so this computer's print window opened. Start the Print Client to print straight to the printer." %}{% else %}{% translate "Could not send to the printer. Press Print to print from this computer." %}{% endif %}</div>{% endif %}
+            {% if sent_to_printer %}<div class="no-print" style="background:#fff;color:#000;text-align:center;font-weight:normal;padding:6px;margin:0 0 6px;border:1px solid #000;">{% translate "Copy sent to the receipt printer. Nothing else to do." %}</div>{% endif %}
+            {% if send_attempted and not sent_to_printer %}<div class="no-print" style="background:#fff;color:#000;text-align:center;font-weight:normal;padding:6px;margin:0 0 6px;border:1px solid #000;">{% if print_client_missing %}{% translate "The Print Client is not running, so this computer's print window opened. Start the Print Client to print straight to the printer." %}{% else %}{% translate "Could not send to the printer. Press Print to print from this computer." %}{% endif %}</div>{% endif %}
             <!-- Restaurant Header -->
             <div class="receipt-header">
                 <div class="receipt-title">{{ user.get_restaurant_name|default:_("Restaurant Name") }}</div>
