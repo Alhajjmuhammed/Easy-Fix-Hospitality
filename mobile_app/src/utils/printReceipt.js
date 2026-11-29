@@ -207,9 +207,17 @@ export function buildOrderTicketHtml({ order, restaurantName = 'Restaurant', sta
     service: 'For service station only',
   };
 
-  const ticketTitle  = (stationFilter && STATION_TITLES[stationFilter])      || 'ORDER TICKET';
+  // Staff meal: one combined slip (no station filter) — all items, who ate it, no prices
+  const staffSlip    = !stationFilter && !!order.is_staff_meal;
+  const ticketTitle  = staffSlip ? 'STAFF MEAL - NOT FOR SALE' : ((stationFilter && STATION_TITLES[stationFilter]) || 'ORDER TICKET');
   const sectionLabel = (stationFilter && SECTION_LABELS[stationFilter])       || 'ITEMS:';
-  const footerNote   = (stationFilter && STATION_FOOTER_NOTE[stationFilter])  || 'For staff use only';
+  const footerNote   = staffSlip ? 'Staff meal' : ((stationFilter && STATION_FOOTER_NOTE[stationFilter])  || 'For staff use only');
+  const escText = (v) => String(v || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const sm = staffSlip ? (order.staff_meal || {}) : null;
+  const staffHtml = sm
+    ? `<div><span>Staff</span><span>${escText(sm.staff_name)}${sm.staff_role ? ` (${escText(sm.staff_role)})` : ''}</span></div>`
+      + (sm.approved_by ? `<div><span>Approved by</span><span>${escText(sm.approved_by)}</span></div>` : '')
+    : '';
 
   const now         = new Date(order.created_at || Date.now()).toLocaleString();
   const orderNumber = order.order_number || order.id || '';
@@ -263,6 +271,7 @@ export function buildOrderTicketHtml({ order, restaurantName = 'Restaurant', sta
     <div><span>Table</span><span>${tableNumber || 'Takeaway'}</span></div>
     <div><span>Time </span><span>${now}</span></div>
     ${orderedBy ? `<div><span>By</span><span>${orderedBy}</span></div>` : ''}
+    ${staffHtml}
   </div>
   <hr>
   <div class="sec-lbl">${sectionLabel}</div>
@@ -272,7 +281,7 @@ export function buildOrderTicketHtml({ order, restaurantName = 'Restaurant', sta
   <div class="totals-row">Total Items: ${totalItems} &nbsp;|&nbsp; Total Qty: ${totalQty}</div>
   <div class="footer">
     <p>${footerNote}</p>
-    <p style="font-weight:bold;">NOT FOR BILLING</p>
+    <p style="font-weight:bold;">${staffSlip ? 'NO PAYMENT - NOT A SALE' : 'NOT FOR BILLING'}</p>
   </div>
 </body></html>`;
 }

@@ -4,6 +4,9 @@ export const apiOrders = (params = {}) =>
   client.get('/orders/', { params }).then((r) => r.data.orders);
 export const apiOrderDetail = (orderId) =>
   client.get(`/orders/${orderId}/`).then((r) => r.data.order);
+/** Staff a meal can be recorded for: [{id, name, role}] (owner/manager or with permission). */
+export const apiStaffMealStaff = () =>
+  client.get('/staff-meals/staff/').then((r) => r.data.staff || []);
 export const apiPlaceOrder = (data, localPrint = false) =>
   client.post('/orders/', data, localPrint ? { headers: { 'X-Local-Print': 'true' } } : {}).then((r) => r.data);
 export const apiUpdateOrderStatus = (orderId, orderStatus) =>

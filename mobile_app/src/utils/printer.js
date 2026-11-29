@@ -534,8 +534,11 @@ async function _printTicketBtClassicNow({ order, restaurantName, stationFilter =
     buffet:  'For buffet station only',
     service: 'For service station only',
   };
-  const ticketTitle = (stationFilter && BT_STATION_TITLES[stationFilter]) || 'ORDER TICKET';
-  const footerNote  = (stationFilter && BT_STATION_FOOTER[stationFilter]) || 'For staff use only';
+  // Staff meal: one combined slip (no station filter) — all items, who ate it, no prices
+  const staffSlip   = !stationFilter && !!order.is_staff_meal;
+  const ticketTitle = staffSlip ? 'STAFF MEAL - NOT FOR SALE'
+    : ((stationFilter && BT_STATION_TITLES[stationFilter]) || 'ORDER TICKET');
+  const footerNote  = staffSlip ? 'Staff meal' : ((stationFilter && BT_STATION_FOOTER[stationFilter]) || 'For staff use only');
 
   const W   = 32; // 58mm = 32 chars; change to 48 for 80mm
   const pad = (l, r, w = W) => l + ' '.repeat(Math.max(1, w - l.length - r.length)) + r;
@@ -563,6 +566,12 @@ async function _printTicketBtClassicNow({ order, restaurantName, stationFilter =
   await BluetoothEscposPrinter.printText(pad('Table:', String(tableNo)) + '\n\r', {});
   await BluetoothEscposPrinter.printText(`Time : ${timeStr}\n\r`, {});
   if (orderedBy) await BluetoothEscposPrinter.printText(pad('By:', orderedBy) + '\n\r', {});
+  if (staffSlip && order.staff_meal) {
+    const sm = order.staff_meal;
+    const who = `${sm.staff_name || ''}${sm.staff_role ? ` (${sm.staff_role})` : ''}`;
+    await BluetoothEscposPrinter.printText(`Staff: ${who}`.substring(0, W) + '\n\r', { fonttype: 1 });
+    if (sm.approved_by) await BluetoothEscposPrinter.printText(`Approved by: ${sm.approved_by}`.substring(0, W) + '\n\r', {});
+  }
   await BluetoothEscposPrinter.printText(dash + '\n\r', {});
 
   // Items — bold, no prices
@@ -590,7 +599,7 @@ async function _printTicketBtClassicNow({ order, restaurantName, stationFilter =
   await BluetoothEscposPrinter.printText(dash + '\n\r', {});
   await BluetoothEscposPrinter.printerAlign(A.CENTER);
   await BluetoothEscposPrinter.printText(footerNote + '\n\r', {});
-  await BluetoothEscposPrinter.printText('NOT FOR BILLING\n\r', { fonttype: 1 });
+  await BluetoothEscposPrinter.printText((staffSlip ? 'NO PAYMENT - NOT A SALE' : 'NOT FOR BILLING') + '\n\r', { fonttype: 1 });
 
   // Feed and cut — NO cash drawer (KOT/BOT don't open the drawer)
   await BluetoothEscposPrinter.printText('\n\r\n\r\n\r', {});

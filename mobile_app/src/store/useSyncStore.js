@@ -313,6 +313,8 @@ export const useSyncStore = create((set, get) => ({
       delivery_phone: o.delivery_phone || '',
       delivery_lat: o.delivery_lat ?? null,
       delivery_lng: o.delivery_lng ?? null,
+      // Staff meal taken offline: the server records it as a staff meal (never a sale)
+      ...(o.staff_meal_json ? { staff_meal: (() => { try { return JSON.parse(o.staff_meal_json); } catch (_) { return null; } })() } : {}),
     }));
     const billRows = pendingBillRequests.map((b) => ({ offline_id: b.offline_id, table_id: b.table_id }));
 

@@ -238,8 +238,8 @@ export const saveOfflineOrder = async (orderData) => {
     `INSERT INTO offline_orders
       (offline_id, table_id, items_json, special_instructions, restaurant_id, total_amount, created_at, sync_status,
        order_type, delivery_address, delivery_phone, delivery_lat, delivery_lng, existing_order_id, tax_rate, local_print_fired,
-       delivery_fee, delivery_fee_taxed, owner_user_id, owner_restaurant_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       delivery_fee, delivery_fee_taxed, staff_meal_json, owner_user_id, owner_restaurant_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       offlineId,
       orderData.table_id ?? null,
@@ -258,6 +258,7 @@ export const saveOfflineOrder = async (orderData) => {
       orderData.local_print_fired ? 1 : 0,
       orderData.delivery_fee ?? 0,
       orderData.delivery_fee_taxed ? 1 : 0,
+      orderData.staff_meal ? JSON.stringify(orderData.staff_meal) : null,
       ..._tag(),
     ],
   );
@@ -815,8 +816,11 @@ export const getOfflinePendingOrders = async () => {
     // Read payment status directly from the offline_orders row — written by
     // saveOfflinePaymentForOfflineOrder so this always reflects current state.
     const totalPaid = row.total_paid || 0;
-    const balanceDue = Math.max(0, (row.total_amount || 0) - totalPaid);
-    const paymentStatus = row.payment_status || 'unpaid';
+    let staffMeal = null;
+    try { staffMeal = row.staff_meal_json ? JSON.parse(row.staff_meal_json) : null; } catch (_) { staffMeal = null; }
+    // A staff meal is never paid: nothing owed, never shown as unpaid
+    const balanceDue = staffMeal ? 0 : Math.max(0, (row.total_amount || 0) - totalPaid);
+    const paymentStatus = staffMeal ? 'staff_meal' : (row.payment_status || 'unpaid');
 
     // Compute subtotal/tax from stored tax_rate so receipt prints correctly.
     // total = food×(1+rate) + fee×(1+rate if fee taxed else 1)  →  solve for food.
@@ -859,6 +863,8 @@ export const getOfflinePendingOrders = async () => {
       updated_at: row.created_at,
       special_instructions: row.special_instructions || '',
       existing_order_id: row.existing_order_id || null,
+      is_staff_meal: !!staffMeal,
+      staff_meal: staffMeal,
       _is_offline_pending: true,
       _is_sync_error: row.sync_status === 'error',
       error_message: row.error_message || '',
@@ -878,8 +884,9 @@ export const getLocalReportStats = async () => {
     getOfflinePendingOrders(),
   ]);
 
-  const allOrders = [...cachedOrders];
-  const pendingOffline = offlinePending.filter((o) => !o._is_sync_error);
+  // Staff meals are not sales: never counted in these totals
+  const allOrders = cachedOrders.filter((o) => o.payment_status !== 'staff_meal');
+  const pendingOffline = offlinePending.filter((o) => !o._is_sync_error && !o.is_staff_meal);
 
   const totalOrders = allOrders.length + pendingOffline.length;
   const totalRevenue = allOrders.reduce((s, o) => s + (o.total_amount || 0), 0)

@@ -10,12 +10,15 @@ import {
   Divider,
   Dialog,
   Portal,
+  Checkbox,
+  Chip,
 } from 'react-native-paper';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCartStore } from '../../store/useCartStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useSyncStore } from '../../store/useSyncStore';
-import { apiPlaceOrder, apiAddItemsToOrder } from '../../api/orders';
+import { apiPlaceOrder, apiAddItemsToOrder, apiStaffMealStaff } from '../../api/orders';
 import { usePrinterStore } from '../../store/usePrinterStore';
 import { printOrderTicket } from '../../utils/printer';
 import { saveOfflineOrder, cacheOrders, markOfflineOrderLocallyPrinted } from '../../database/operations';
@@ -49,12 +52,54 @@ export default function PlaceOrderScreen({ navigation }) {
 
   const subtotal = getSubtotal();
   const isAddingToExisting = !!existingOrderId;
+
+  // ── Staff meal (owner/manager, or cashier/customer care with the permission) ──
+  // Food for the restaurant's own staff: prepared and taken from stock as usual, never paid,
+  // not a sale. Only for a new order (not when adding items to an existing one).
+  const canStaffMeal = !!user?.can_staff_meal && !isAddingToExisting;
+  const [isStaffMeal, setIsStaffMeal] = useState(false);
+  const [staffList, setStaffList] = useState([]);
+  const [staffPick, setStaffPick] = useState(null);       // staff id, 'other' or null
+  const [staffName, setStaffName] = useState('');
+  const [staffRole, setStaffRole] = useState('');
+  const [approvedBy, setApprovedBy] = useState('');
+  useEffect(() => {
+    if (!canStaffMeal) return undefined;
+    let alive = true;
+    const key = `staff_meal_staff_${restaurantId || 'own'}`;
+    (async () => {
+      try {
+        const list = await apiStaffMealStaff();
+        if (!alive) return;
+        setStaffList(list);
+        AsyncStorage.setItem(key, JSON.stringify(list)).catch(() => {});
+      } catch (_) {
+        // Offline: the list saved last time
+        try {
+          const saved = JSON.parse((await AsyncStorage.getItem(key)) || '[]');
+          if (alive && Array.isArray(saved)) setStaffList(saved);
+        } catch (__) {}
+      }
+    })();
+    return () => { alive = false; };
+  }, [canStaffMeal, restaurantId]);
+  const staffMealActive = canStaffMeal && isStaffMeal;
+  const pickedStaff = staffList.find((s) => s.id === staffPick) || null;
+  const staffMealData = staffMealActive ? {
+    staff_id: staffPick === 'other' ? null : staffPick,
+    // the name is always sent: kept if this person leaves the list before an offline sync
+    staff_name: staffPick === 'other' ? staffName.trim() : (pickedStaff?.name || ''),
+    staff_role: staffRole.trim(),
+    approved_by: approvedBy.trim(),
+  } : null;
   // Same formula as CartScreen and the server. Adding items to an existing order never
   // charges a new delivery fee (the fee was fixed when that order was placed).
   const {
     fee: deliveryFee, total: cartTotal, rate: taxRate, isDelivery,
   } = checkoutTotals(subtotal, user, isAddingToExisting ? 'dine-in' : orderType);
   const deliveryFeeTaxed = !!(user?.delivery_fee_taxable && deliveryFee > 0);
+  // A staff meal is worth its menu price only: no tax, no delivery fee
+  const shownTotal = staffMealActive ? subtotal : cartTotal;
 
   const handleConfirmOrder = async () => {
     // Station-aware ticket helper — prints one ticket per station (KOT/BOT/etc.),
@@ -70,8 +115,10 @@ export default function PlaceOrderScreen({ navigation }) {
       const allItems = order.items || order.order_items || [];
       // Default null/empty station to 'kitchen' so items always appear on a ticket
       const stations = [...new Set(allItems.map(i => i.station || 'kitchen'))];
-      // One ticket per station (KOT / BOT / Buffet / Service)
-      return Promise.all(stations.map((s) => printOrderTicket(order, rName, s, orderedBy)
+      // One ticket per station (KOT / BOT / Buffet / Service); a staff meal also gets one
+      // combined slip with every item and no prices (station = null)
+      const jobs = order.is_staff_meal ? [...stations, null] : stations;
+      return Promise.all(jobs.map((s) => printOrderTicket(order, rName, s, orderedBy)
         .then((ok) => ok !== false)
         .catch(() => false)))
         .then((results) => results.length > 0 && results.every(Boolean));
@@ -89,6 +136,10 @@ export default function PlaceOrderScreen({ navigation }) {
     };
 
     if (!items.length) return;
+    if (staffMealActive && !(staffMealData.staff_id || staffMealData.staff_name)) {
+      setSnack(t('Choose a staff member or enter the full name.'));
+      return;
+    }
     setLoading(true);
     const clientId = checkoutIdRef.current;
     try {
@@ -108,6 +159,7 @@ export default function PlaceOrderScreen({ navigation }) {
         delivery_phone: deliveryPhone || '',
         delivery_lat: deliveryLat != null ? parseFloat(Number(deliveryLat).toFixed(7)) : null,
         delivery_lng: deliveryLng != null ? parseFloat(Number(deliveryLng).toFixed(7)) : null,
+        ...(staffMealData ? { staff_meal: staffMealData } : {}),
       };
 
       // Save on this phone; synced later with the same id as any online attempt.
@@ -116,10 +168,10 @@ export default function PlaceOrderScreen({ navigation }) {
           ...orderData,
           offline_id: clientId,
           user_id: user?.id,
-          total_amount: cartTotal,
-          tax_rate: taxRate,
-          delivery_fee: deliveryFee,
-          delivery_fee_taxed: deliveryFeeTaxed,
+          total_amount: shownTotal,
+          tax_rate: staffMealActive ? 0 : taxRate,
+          delivery_fee: staffMealActive ? 0 : deliveryFee,
+          delivery_fee_taxed: staffMealActive ? false : deliveryFeeTaxed,
           // Set once the local ticket really printed (below): the sync endpoint then
           // skips its own print. If it did not print, the server prints it at sync.
           local_print_fired: false,
@@ -143,6 +195,8 @@ export default function PlaceOrderScreen({ navigation }) {
             station:       i.product.station || 'kitchen',
           })),
           special_instructions: notes.trim(),
+          is_staff_meal: !!staffMealData,
+          staff_meal: staffMealData,
         };
         fireTickets(draftOrder, true).then((printed) => {
           if (printed) markOfflineOrderLocallyPrinted(offlineId).catch(() => {});
@@ -280,6 +334,44 @@ export default function PlaceOrderScreen({ navigation }) {
           style={styles.notesInput}
         />
 
+        {canStaffMeal && (
+          <Surface style={styles.staffMealCard} elevation={1}>
+            <Checkbox.Item
+              label={t('Staff meal (not paid, not a sale)')}
+              status={isStaffMeal ? 'checked' : 'unchecked'}
+              onPress={() => setIsStaffMeal((v) => !v)}
+              position="leading"
+              labelStyle={{ fontFamily: 'Poppins_600SemiBold', textAlign: 'left' }}
+            />
+            {isStaffMeal && (
+              <View style={{ paddingHorizontal: 12, paddingBottom: 12 }}>
+                <Text variant="bodySmall" style={{ marginBottom: 6, opacity: 0.7 }}>{t('Staff member')}</Text>
+                <View style={styles.chipWrap}>
+                  {staffList.map((s) => (
+                    <Chip key={s.id} selected={staffPick === s.id} onPress={() => setStaffPick(s.id)} style={styles.staffChip}>
+                      {s.role ? `${s.name} (${s.role})` : s.name}
+                    </Chip>
+                  ))}
+                  <Chip icon="account-plus" selected={staffPick === 'other'} onPress={() => setStaffPick('other')} style={styles.staffChip}>
+                    {t('Not in the list')}
+                  </Chip>
+                </View>
+                {staffPick === 'other' && (
+                  <TextInput label={t('Full name')} value={staffName} onChangeText={setStaffName}
+                             mode="outlined" dense maxLength={150} style={{ marginTop: 8 }} />
+                )}
+                <TextInput label={t('Role (optional)')} value={staffRole} onChangeText={setStaffRole}
+                           mode="outlined" dense maxLength={60} style={{ marginTop: 8 }} />
+                <TextInput label={t('Approved by (optional)')} value={approvedBy} onChangeText={setApprovedBy}
+                           mode="outlined" dense maxLength={150} style={{ marginTop: 8 }} />
+                <Text variant="bodySmall" style={{ marginTop: 8, opacity: 0.7 }}>
+                  {t('The food is prepared and stock goes down as usual. Nothing is charged, it is not counted in sales, and a staff meal slip without prices is printed.')}
+                </Text>
+              </View>
+            )}
+          </Surface>
+        )}
+
         {/* Order summary — read-only, matches web's order summary table */}
         <Text variant="titleSmall" style={styles.sectionTitle}>
           {t('Order Summary')}
@@ -302,7 +394,7 @@ export default function PlaceOrderScreen({ navigation }) {
             </View>
           ))}
           <Divider style={{ marginVertical: 8 }} />
-          {isDelivery && (
+          {isDelivery && !staffMealActive && (
             <View style={styles.summaryRow}>
               <Text variant="bodyMedium" style={[styles.summaryName, { fontFamily: 'Poppins_400Regular' }]}>
                 {t('Delivery fee')}
@@ -314,13 +406,13 @@ export default function PlaceOrderScreen({ navigation }) {
           )}
           <View style={[styles.summaryRow, styles.totalRow]}>
             <Text variant="titleMedium" style={{ fontFamily: 'Poppins_700Bold', flex: 1 }}>
-              {t('Total')}
+              {staffMealActive ? t('Staff meal value') : t('Total')}
             </Text>
             <Text
               variant="titleMedium"
               style={{ fontFamily: 'Poppins_700Bold', color: theme.colors.primary }}
             >
-              {format(cartTotal)}
+              {format(shownTotal)}
             </Text>
           </View>
         </Surface>
@@ -394,6 +486,9 @@ const styles = StyleSheet.create({
   sectionTitle: { fontFamily: 'Poppins_700Bold', marginBottom: 8, marginTop: 8 },
   notesInput: { marginBottom: 16 },
   summaryCard: { borderRadius: 8, overflow: 'hidden', marginBottom: 16 },
+  staffMealCard: { borderRadius: 12, marginTop: 12, marginBottom: 4, backgroundColor: '#FFF8E1' },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap' },
+  staffChip: { marginRight: 6, marginBottom: 6 },
   summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',

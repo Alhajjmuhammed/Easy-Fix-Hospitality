@@ -57,6 +57,7 @@ const PAYMENT_STATUS_COLOR = {
   unpaid:  '#C62828',
   partial: '#FF8F00',
   paid:    '#2E7D32',
+  staff_meal: '#6D4C41',
 };
 
 const ORDER_STATUS_COLOR = {
@@ -508,7 +509,7 @@ export default function CCPaymentsScreen({ navigation }) {
         )}
         renderItem={({ item: order }) => {
           const isCancelled = order.status === 'cancelled';
-          const isPaid = order.payment_status === 'paid';
+          const isPaid = order.payment_status === 'paid' || order.payment_status === 'staff_meal';  // staff meal: never paid
           const borderColor = isCancelled ? '#9E9E9E' : (PAYMENT_STATUS_COLOR[order.payment_status] || '#ccc');
           const isMenuOpen = menuOpenId === order.id;
           return (
@@ -525,7 +526,7 @@ export default function CCPaymentsScreen({ navigation }) {
                     style={{ backgroundColor: (PAYMENT_STATUS_COLOR[order.payment_status] || '#666') + '22' }}
                     textStyle={{ fontSize: 10, color: PAYMENT_STATUS_COLOR[order.payment_status] || '#666', fontFamily: 'Poppins_700Bold' }}
                   >
-                    {order.payment_status?.toUpperCase() || 'UNPAID'}
+                    {order.payment_status === 'staff_meal' ? t('Staff meal').toUpperCase() : (order.payment_status?.toUpperCase() || 'UNPAID')}
                   </Chip>
                   <Chip
                     mode="flat" compact

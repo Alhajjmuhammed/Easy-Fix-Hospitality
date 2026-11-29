@@ -19,11 +19,14 @@ export const IN_PROGRESS_STATUSES = ['pending', 'confirmed', 'preparing', 'ready
 /** Finished for the kitchen but the bill may still be open. */
 export const FINISHED_STATUSES = ['served', 'delivered'];
 
+/** A staff meal is never paid: settled as soon as it is served. */
+export const isSettled = (o) => !!o && (o.payment_status === 'paid' || o.payment_status === 'staff_meal');
+
 /** Cashier "Active": in progress, or served/delivered and not fully paid. */
 export function isActiveOrder(o) {
   if (!o) return false;
   if (IN_PROGRESS_STATUSES.includes(o.status)) return true;
-  return FINISHED_STATUSES.includes(o.status) && o.payment_status !== 'paid';
+  return FINISHED_STATUSES.includes(o.status) && !isSettled(o);
 }
 
 /** Merge order lists from several requests: one row per id, newest first. */

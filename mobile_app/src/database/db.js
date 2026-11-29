@@ -187,6 +187,8 @@ export const initDatabase = async () => {
     `ALTER TABLE offline_orders ADD COLUMN delivery_phone TEXT`,
     `ALTER TABLE offline_orders ADD COLUMN delivery_lat REAL`,
     `ALTER TABLE offline_orders ADD COLUMN delivery_lng REAL`,
+    // Staff meal taken offline: {staff_id|staff_name, staff_role, approved_by} as JSON
+    `ALTER TABLE offline_orders ADD COLUMN staff_meal_json TEXT`,
   ]) {
     try { await db.runAsync(stmt); } catch (_) {}
   }
