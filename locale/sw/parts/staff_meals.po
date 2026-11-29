@@ -68,3 +68,6 @@ msgstr "Onyesha"
 
 msgid "Value"
 msgstr "Thamani"
+
+msgid "from"
+msgstr "kutoka"
