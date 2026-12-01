@@ -530,17 +530,21 @@ def process_payment(request, order_id):
             logger.warning(f"Failed to log payment audit: {audit_error}")
         
         # ✨ AUTO-PRINT RECEIPT (NO BROWSER DIALOG!)
+        # "print_receipt": false only comes from the owner/manager Payments page when its
+        # "Print receipt" box is not ticked. Not sent (cashier, customer care) = print as always.
+        want_receipt = data.get('print_receipt', True) is not False
         receipt_printed = False
-        try:
-            print_result = auto_print_receipt(payment)
-            receipt_printed = print_result.get('receipt_printed', False)
-            if receipt_printed:
-                logger.info(f"Auto-printed receipt for Payment #{payment.id}")
-            else:
-                logger.warning(f"Receipt auto-print returned False for Payment #{payment.id}")
-        except Exception as e:
-            # Print error doesn't stop payment processing
-            logger.warning(f"Receipt auto-print failed: {str(e)}", exc_info=True)
+        if want_receipt:
+            try:
+                print_result = auto_print_receipt(payment)
+                receipt_printed = print_result.get('receipt_printed', False)
+                if receipt_printed:
+                    logger.info(f"Auto-printed receipt for Payment #{payment.id}")
+                else:
+                    logger.warning(f"Receipt auto-print returned False for Payment #{payment.id}")
+            except Exception as e:
+                # Print error doesn't stop payment processing
+                logger.warning(f"Receipt auto-print failed: {str(e)}", exc_info=True)
         
         return JsonResponse({
             'success': True,

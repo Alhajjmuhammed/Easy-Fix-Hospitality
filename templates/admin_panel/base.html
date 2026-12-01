@@ -748,6 +748,12 @@
                         <span>{% translate "Orders" %}</span>
                     </a>
                     {% endif %}
+                    {% if 'process_payments' in feats and 'owner_payments' in feats %}
+                    <a class="nav-link {% if request.resolver_match.url_name == 'customer_care_payments' %}active{% endif %}" href="{% url 'orders:customer_care_payments' %}" data-tooltip="{% translate 'Payments' %}">
+                        <i class="fas fa-cash-register"></i>
+                        <span>{% translate "Payments" %}</span>
+                    </a>
+                    {% endif %}
 
                     <!-- Reports -->
                     {% if 'view_reports' in feats %}

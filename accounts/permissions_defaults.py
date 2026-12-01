@@ -14,7 +14,7 @@ DEFAULT_ROLE_FEATURES = {
         # Reservations
         'view_reservations', 'manage_reservations',
         # Payments
-        'process_payments', 'void_payments', 'view_receipts',
+        'process_payments', 'void_payments', 'view_receipts', 'owner_payments',
         # Station
         'kitchen_dashboard', 'bar_dashboard', 'buffet_dashboard', 'service_dashboard',
         # Menu
@@ -77,6 +77,7 @@ ALL_FEATURES = [
     ('process_payments',  'Process Payments',         'Accept cash, card, digital and voucher payments', 'payments'),
     ('void_payments',     'Void Payments',            'Void and reverse processed payments with audit trail', 'payments'),
     ('view_receipts',     'View & Print Receipts',    'View order receipts and reprint them on demand', 'payments'),
+    ('owner_payments',    'Owner Panel Payments',     'Payments page in the owner/manager panel: take payment for any order, receipt only when ticked', 'payments'),
     # Station
     ('kitchen_dashboard', 'Kitchen Dashboard',        'Access the kitchen order display and advance order status', 'station'),
     ('bar_dashboard',     'Bar Dashboard',            'Access the bar order display and advance order status', 'station'),

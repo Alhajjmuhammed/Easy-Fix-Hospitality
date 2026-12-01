@@ -2938,9 +2938,16 @@ def customer_care_payments(request):
     if not request.user.has_feature('process_payments'):
         messages.error(request, "You don't have permission to process payments.")
         return redirect('restaurant:home')
-    
+    _management = (request.user.is_owner() or request.user.is_main_owner()
+                   or request.user.is_branch_owner() or request.user.is_manager())
+    # Owners/managers: the "Owner Panel Payments" feature (system admin per restaurant; owner
+    # for managers). Customer care's own payment page does not depend on it.
+    if _management and not request.user.has_feature('owner_payments'):
+        messages.error(request, "The Payments page is not enabled for your account.")
+        return redirect('admin_panel:admin_dashboard')
+
     owner = get_owner_filter(request.user)
-    
+
     # Get filters from request
     table_filter = request.GET.get('table', '')
     status_filter = request.GET.get('status', '')
@@ -3010,6 +3017,10 @@ def customer_care_payments(request):
     for order in orders_list:
         payments = list(order.payments.all())
         order.latest_payment = payments[-1] if payments else None
+        # Paid / Balance columns and the Pay window's amount (voided payments do not count)
+        order.paid_amount = sum((p.amount for p in payments if not p.is_voided), Decimal('0.00'))
+        order.balance = (Decimal('0.00') if order.payment_status in ('paid', 'staff_meal')
+                         else max(order.total_amount - order.paid_amount, Decimal('0.00')))
     
     # Get products for waste recording modal
     _pq_dash = (
@@ -3031,8 +3042,13 @@ def customer_care_payments(request):
         'period_filter': period_filter,
         'user': request.user,
         'is_customer_care': True,  # Flag to identify this is customer care interface
+        # Owners and managers stay inside their own panel (menu on the left); customer care
+        # keeps its own layout.
+        'base_template': 'admin_panel/base.html' if _management else 'cashier_base.html',
+        # Owner panel: the receipt prints only when "Print receipt" is ticked (off by default)
+        'receipt_optional': _management,
     }
-    
+
     return render(request, 'orders/customer_care_payments.html', context)
 
 

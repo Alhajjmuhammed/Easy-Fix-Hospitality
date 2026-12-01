@@ -117,6 +117,7 @@ class OwnerManagerOrderFlowTests(Base):
         orders = self.orders_from_everyone()
         c = self.web(actor)
         html = c.get('/admin-panel/orders/?period=all').content.decode()
+        self.assertIn('href="/orders/customer-care/payments/"', html, 'owner panel menu has no Payments link')
         for name, o in orders.items():
             self.assertIn(o.order_number, html, f'{actor.username} Manage Orders misses {name}')
         for name, o in orders.items():
@@ -196,3 +197,124 @@ class OwnerManagerOrderFlowTests(Base):
         self.assertIn(r.status_code, (403, 404, 405))
         o.refresh_from_db()
         self.assertEqual(o.status, 'pending')
+
+    def test_payments_page_shows_paid_and_balance(self):
+        o = self.place(self.C, [(self.food, 2)], self.T)                      # 2 x 1000 (+ tax)
+        total = o.total_amount
+        c = self.web(self.M)
+        r = c.post(f'/cashier/process-payment/{o.id}/', json.dumps({'amount': '500', 'payment_method': 'cash'}),
+                   content_type='application/json')
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        left = total - D('500')
+        html = c.get('/orders/customer-care/payments/').content.decode()
+        pay = html[html.index(f"processPayment('{o.id}'"):][:120]
+        self.assertIn(f', {left:.2f})', pay)                                                 # Pay offers what is left
+        self.assertIn(f'500.00</span>', html)                                              # Paid column
+        r = c.post(f'/cashier/process-payment/{o.id}/', json.dumps({'amount': f'{left:.2f}', 'payment_method': 'cash'}),
+                   content_type='application/json')
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        o.refresh_from_db()
+        self.assertEqual(o.payment_status, 'paid')
+        html = c.get('/orders/customer-care/payments/').content.decode()
+        self.assertNotIn(f"processPayment('{o.id}'", html)                                  # no Pay button once paid
+        row = html[html.index(o.order_number):][:3000]
+        self.assertIn(f'{total:.2f}</span>', row)                                           # Paid = total
+        self.assertIn('0.00</strong>', row.split('text-danger', 2)[-1][:200])               # Balance = 0
+
+    def test_payments_page_layout(self):
+        """Owner and manager stay inside their own panel; customer care keeps its layout."""
+        self.place(self.CC, [(self.food, 1)], order_type='pickup')
+        for u in (self.M, self.MGR):
+            html = self.web(u).get('/orders/customer-care/payments/').content.decode()
+            self.assertIn('id="sidebarOverlay"', html, u.username)                 # owner panel layout
+            self.assertIn('href="/admin-panel/orders/"', html, u.username)        # its Orders link
+            self.assertIn("processPayment('", html, u.username)                    # Pay button still there
+            self.assertIn('id="paymentModal"', html, u.username)                   # Pay window still there
+        html = self.web(self.CC).get('/orders/customer-care/payments/').content.decode()
+        self.assertNotIn('id="sidebarOverlay"', html)
+        self.assertIn("processPayment('", html)
+
+
+from unittest import mock
+from django.core.cache import cache
+from accounts.models import Feature, RolePermissionSet, RestaurantSubscription
+from accounts.permissions_defaults import DEFAULT_ROLE_FEATURES
+
+PAY_PAGE = '/orders/customer-care/payments/'
+
+
+class OwnerPaymentsOptionsTests(Base):
+    """Receipt only when ticked (owner panel), and the "Owner Panel Payments" switches."""
+
+    def web(self, u):
+        c = Client()
+        c.force_login(u)
+        return c
+
+    def order(self, who=None):
+        r = self.api(who or self.C).post('/api/v1/orders/', {
+            'items': [{'product_id': self.food.id, 'quantity': 1, 'price': 1000}], 'order_type': 'pickup'},
+            format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        return Order.objects.get(pk=r.json()['order']['id'])
+
+    def pay(self, user, o, **extra):
+        body = {'amount': str(o.total_amount), 'payment_method': 'cash', **extra}
+        with mock.patch('cashier.views.auto_print_receipt', return_value={'receipt_printed': True}) as printer:
+            r = self.web(user).post(f'/cashier/process-payment/{o.id}/', json.dumps(body),
+                                    content_type='application/json')
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        o.refresh_from_db()
+        self.assertEqual(o.payment_status, 'paid')
+        return printer.call_count
+
+    # ---- receipt
+    def test_owner_panel_has_unticked_receipt_box(self):
+        for u in (self.M, self.MGR):
+            html = self.web(u).get(PAY_PAGE).content.decode()
+            self.assertIn('id="printReceipt"', html, u.username)
+            self.assertNotIn('id="printReceipt" checked', html)
+        cc = self.web(self.CC).get(PAY_PAGE).content.decode()
+        self.assertNotIn('id="printReceipt"', cc)                  # customer care: prints as before
+
+    def test_receipt_only_when_ticked(self):
+        self.assertEqual(self.pay(self.M, self.order(), print_receipt=False), 0)    # box not ticked
+        self.assertEqual(self.pay(self.MGR, self.order(), print_receipt=False), 0)
+        self.assertEqual(self.pay(self.M, self.order(), print_receipt=True), 1)     # ticked
+        self.assertEqual(self.pay(self.C, self.order()), 1)                          # cashier: unchanged
+        self.assertEqual(self.pay(self.CC, self.order(self.CC)), 1)                  # customer care: unchanged
+
+    # ---- system admin switch (per restaurant)
+    def test_system_admin_can_switch_it_off_for_a_restaurant(self):
+        sub = RestaurantSubscription.objects.get(restaurant_owner=self.M)
+        sub.disabled_features.add(Feature.objects.get(slug='owner_payments'))
+        cache.clear()
+        for u in (self.M, self.MGR):
+            c = self.web(u)
+            panel = c.get('/admin-panel/orders/?period=all').content.decode()
+            self.assertNotIn('href="/orders/customer-care/payments/"', panel, u.username)   # no menu link
+            r = c.get(PAY_PAGE)
+            self.assertEqual(r.status_code, 302, u.username)                                # page closed
+        self.assertEqual(self.web(self.CC).get(PAY_PAGE).status_code, 200)                  # customer care unaffected
+        self.assertEqual(self.pay(self.C, self.order()), 1)                                  # cashier still takes payment
+        sub.disabled_features.clear()                                                        # switched back on
+        cache.clear()
+        self.assertEqual(self.web(self.M).get(PAY_PAGE).status_code, 200)
+
+    def test_system_admin_module_screen_lists_it(self):
+        self.assertTrue(Feature.objects.filter(slug='owner_payments', category='payments').exists())
+
+    # ---- owner switch for managers
+    def test_owner_can_switch_it_off_for_managers(self):
+        rps, _ = RolePermissionSet.objects.get_or_create(owner=self.M, role_name='manager')
+        rps.features.set(Feature.objects.filter(slug__in=[s for s in DEFAULT_ROLE_FEATURES['manager']
+                                                          if s != 'owner_payments']))
+        cache.clear()
+        self.assertEqual(self.web(self.MGR).get(PAY_PAGE).status_code, 302)
+        self.assertNotIn('href="/orders/customer-care/payments/"',
+                         self.web(self.MGR).get('/admin-panel/orders/?period=all').content.decode())
+        self.assertEqual(self.web(self.M).get(PAY_PAGE).status_code, 200)                   # owner still has it
+
+    def test_new_restaurants_managers_have_it_by_default(self):
+        self.assertIn('owner_payments', DEFAULT_ROLE_FEATURES['manager'])
+        self.assertEqual(self.web(self.MGR).get(PAY_PAGE).status_code, 200)

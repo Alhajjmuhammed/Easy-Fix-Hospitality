@@ -1,4 +1,4 @@
-{% extends 'cashier_base.html' %}
+{% extends base_template|default:'cashier_base.html' %}
 {% load i18n %}
 {% load static %}
 {% load restaurant_tags %}
@@ -6,6 +6,9 @@
 {% block title %}
     {% if user.is_owner or user.is_main_owner or user.is_branch_owner or user.is_manager %}{% translate "Payment Management" %} - {% translate "Management" %}{% else %}{% translate "Payment Processing" %} - {% translate "Customer Care" %}{% endif %}
 {% endblock %}
+{# Owner panel header (only shown when the page sits in the owner panel) #}
+{% block page_title %}{% translate "Payments" %}{% endblock %}
+{% block page_description %}{% translate "Take payment for the restaurant's orders" %}{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -55,6 +58,14 @@
     <!-- Header -->
     <div class="row mb-4">
         <div class="col-12">
+            {% if base_template == 'admin_panel/base.html' %}
+            {# Inside the owner panel: its header already says "Payments" and the menu replaces "Back to Dashboard" #}
+            <div class="d-flex justify-content-end">
+                <button class="btn btn-outline-primary" onclick="window.location.reload()">
+                    <i class="bi bi-arrow-clockwise"></i> {% translate "Refresh" %}
+                </button>
+            </div>
+            {% else %}
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3">
                 <div>
                     <h2 class="mb-1">
@@ -80,6 +91,7 @@
                     </button>
                 </div>
             </div>
+            {% endif %}
         </div>
     </div>
     
@@ -186,10 +198,10 @@
                                             <strong class="text-primary">{% currency_symbol %}{{ order.total_amount|floatformat:2 }}</strong>
                                         </td>
                                         <td>
-                                            <span class="text-success">{% currency_symbol %}{{ order.paid_amount|default:0|floatformat:2 }}</span>
+                                            <span class="text-success">{% currency_symbol %}{{ order.paid_amount|floatformat:2 }}</span>
                                         </td>
                                         <td>
-                                            <strong class="text-danger">{% currency_symbol %}{{ order.balance|default:order.total_amount|floatformat:2 }}</strong>
+                                            <strong class="text-danger">{% currency_symbol %}{{ order.balance|floatformat:2 }}</strong>
                                         </td>
                                         <td>
                                             <span class="badge 
@@ -207,7 +219,7 @@
                                                 {% if order.payment_status != 'paid' and order.payment_status != 'staff_meal' %}
                                                 {% if 'process_payments' in feats %}
                                                 <button class="btn btn-success btn-sm mb-1"
-                                                        onclick="processPayment('{{ order.id }}', '{{ order.order_number|escapejs }}', {{ order.balance|default:order.total_amount|escapejs }})">
+                                                        onclick="processPayment('{{ order.id }}', '{{ order.order_number|escapejs }}', {{ order.balance|escapejs }})">
                                                     <i class="bi bi-cash"></i> {% translate "Pay" %}
                                                 </button>
                                                 {% endif %}
@@ -315,6 +327,13 @@
                         <textarea class="form-control" id="notes" name="notes" rows="2" 
                                   placeholder="{% translate "Any additional notes..." %}"></textarea>
                     </div>
+                    {% if receipt_optional %}
+                    {# Owner/manager: no receipt unless ticked (form reset() unticks it for each payment) #}
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="printReceipt">
+                        <label class="form-check-label" for="printReceipt">{% translate "Print receipt" %}</label>
+                    </div>
+                    {% endif %}
                 </form>
             </div>
             <div class="modal-footer">
@@ -399,10 +418,9 @@ document.addEventListener('DOMContentLoaded', function() {
 function processPayment(orderId, orderNumber, balance) {
     document.getElementById('orderId').value = orderId;
     document.getElementById('modalOrderNumber').textContent = orderNumber;
-    document.getElementById('amountDue').value = balance.toFixed(2);
-    document.getElementById('amountPaid').value = balance.toFixed(2);
-    document.getElementById('paymentForm').reset();
+    document.getElementById('paymentForm').reset();   // first: reset() would empty the boxes filled below
     document.getElementById('orderId').value = orderId;
+    document.getElementById('amountDue').value = balance.toFixed(2);
     document.getElementById('amountPaid').value = balance.toFixed(2);
     paymentModal.show();
 }
@@ -426,7 +444,9 @@ function submitPayment() {
         body: JSON.stringify({
             payment_method: formData.get('payment_method'),
             amount: parseFloat(formData.get('amount_paid')),
-            notes: formData.get('notes')
+            notes: formData.get('notes'),
+            // Owner panel: the "Print receipt" box decides; customer care (no box): always prints
+            print_receipt: document.getElementById('printReceipt') ? document.getElementById('printReceipt').checked : true
         })
     })
     .then(response => {

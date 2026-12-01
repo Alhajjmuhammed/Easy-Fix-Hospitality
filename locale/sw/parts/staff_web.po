@@ -761,3 +761,9 @@ msgstr "kutoka"
 msgctxt "seconds"
 msgid "s"
 msgstr "s"
+
+msgid "Take payment for the restaurant's orders"
+msgstr "Pokea malipo ya oda za mgahawa"
+
+msgid "Print receipt"
+msgstr "Chapisha risiti"

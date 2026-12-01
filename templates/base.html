@@ -249,11 +249,13 @@
                                     <i class="fas fa-tachometer-alt"></i> {% translate "Dashboard" %}
                                 </a>
                             </li>
+                            {% if 'owner_payments' in user.visible_features and 'process_payments' in user.visible_features %}
                             <li class="nav-item">
                                 <a class="nav-link" href="{% url 'orders:customer_care_payments' %}">
                                     <i class="fas fa-cash-register"></i> {% translate "Payments" %}
                                 </a>
                             </li>
+                            {% endif %}
                             <li class="nav-item">
                                 <a class="nav-link" href="{% url 'orders:customer_care_receipt_management' %}">
                                     <i class="bi bi-receipt"></i> {% translate "Receipts" %}
