@@ -173,9 +173,12 @@ export default function CCDashboardScreen({ navigation }) {
       if (!mountedRef.current) return;
 
       if (net.isConnected) {
+        // Bill requests need the "Request Bill" permission: when it is off the server answers
+        // 403. That must only leave this list empty — it used to fail the whole screen and
+        // show "Offline" while the phone was online.
         const [ordersData, billData] = await Promise.all([
           apiOrders({ period: 'today' }),
-          apiBillRequests(),
+          apiBillRequests().catch(() => ({ bill_requests: [] })),
         ]);
         if (!mountedRef.current) return;
         const orders = Array.isArray(ordersData) ? ordersData : [];
@@ -204,7 +207,7 @@ export default function CCDashboardScreen({ navigation }) {
         });
         setIsOffline(true);
       }
-    } catch {
+    } catch (err) {
       try {
         const offlinePending = await getOfflinePendingOrders();
         const cached = await getOrders();
@@ -221,7 +224,9 @@ export default function CCDashboardScreen({ navigation }) {
       } catch {
         if (mountedRef.current) { setRecentOrders([]); setBillRequests([]); }
       }
-      if (mountedRef.current) setIsOffline(true);
+      // "Offline" only when the server could not be reached; an answer (even an error) means
+      // the phone is online — the cached orders are still shown, without the offline banner.
+      if (mountedRef.current) setIsOffline(!err?.response);
     } finally {
       if (mountedRef.current) { setLoading(false); setRefreshing(false); }
     }
