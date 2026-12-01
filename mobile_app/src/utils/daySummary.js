@@ -12,8 +12,9 @@ const money = (v, sym = '') => {
 
 export function daySummaryLines(s, width = 32, currency = '', printedBy = '') {
   const pad = (l, r) => {
-    const left = String(l);
     const right = String(r);
+    // A very large amount: shorten the words on the left so the line never wraps
+    const left = String(l).slice(0, Math.max(0, width - right.length - 1));
     return left + ' '.repeat(Math.max(1, width - left.length - right.length)) + right;
   };
   const center = (t) => {

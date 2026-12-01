@@ -25,17 +25,25 @@ export default function DaySummaryButton({ style }) {
     if (busy) return;
     setBusy(true);
     try {
-      const res = await client.get('/reports/day-summary/');
+      let res;
+      try {
+        res = await client.get('/reports/day-summary/');
+      } catch (err) {
+        const msg = err?.response?.data?.error || (err?.response ? 'Could not print the day summary.'
+          : 'No internet connection. The day summary needs the internet.');
+        Alert.alert(t('Day summary'), t(msg));
+        return;
+      }
       // Printers have plain letters only: a symbol such as € prints as the currency code
       const sym = /^[\x20-\x7E]*$/.test(symbol || '') ? (symbol || '') : `${user.currency_code || ''} `;
       const printedBy = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.username || '';
-      const result = await printDaySummary({ summary: res.data, currencySymbol: sym, printedBy });
-      if (result?.message) Alert.alert(t('Day summary'), t(result.message));
-      else if (result && result.ok === false && !result.cancelled) Alert.alert(t('Day summary'), t('Could not print the day summary.'));
-    } catch (err) {
-      const msg = err?.response?.data?.error || (err?.response ? 'Could not print the day summary.'
-        : 'No internet connection. The day summary needs the internet.');
-      Alert.alert(t('Day summary'), t(msg));
+      try {
+        const result = await printDaySummary({ summary: res.data, currencySymbol: sym, printedBy });
+        if (result?.message) Alert.alert(t('Day summary'), t(result.message));
+        else if (result && result.ok === false && !result.cancelled) Alert.alert(t('Day summary'), t('Could not print the day summary.'));
+      } catch (_) {   // the printer / print window failed (the numbers were fetched fine)
+        Alert.alert(t('Day summary'), t('Could not print the day summary.'));
+      }
     } finally {
       setBusy(false);
     }

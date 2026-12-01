@@ -121,3 +121,37 @@ class DaySummaryTests(Base):
         self.assertEqual(job.restaurant, self.M)
         self.assertIn('DAY SUMMARY', job.content)
         self.assertEqual(self.api(self.CC).post(URL + 'print/').status_code, 403)   # not allowed yet
+
+    # ---- never to anyone the reports are hidden from (final review)
+    def test_hidden_reports_hide_the_summary(self):
+        from accounts.models import RestaurantSubscription
+        rps, _ = RolePermissionSet.objects.get_or_create(owner=self.M, role_name='manager')
+        rps.features.set(Feature.objects.filter(slug__in=[s for s in DEFAULT_ROLE_FEATURES['manager'] if s != 'view_reports']))
+        cache.clear()
+        self.assertEqual(self.api(self.MGR).get(URL).status_code, 403)          # owner hid reports from managers
+        self.assertEqual(self.api(self.M).get(URL).status_code, 200)
+        self.allow_summary('cashier')
+        RestaurantSubscription.objects.get(restaurant_owner=self.M).disabled_features.add(
+            Feature.objects.get(slug='view_reports'))
+        cache.clear()
+        self.assertEqual(self.api(self.M).get(URL).status_code, 403)            # admin switched reports off
+        self.assertEqual(self.api(self.C).get(URL).status_code, 403)
+
+    def test_migration_rules(self):
+        """0035: managers who see reports get it; restaurants with reports switched off get it off."""
+        import importlib
+        mig = importlib.import_module('accounts.migrations.0035_print_day_summary_feature')
+        from django.apps import apps as real_apps
+        from accounts.models import RestaurantSubscription
+        f = Feature.objects.get(slug='print_day_summary')
+        with_reports = RolePermissionSet.objects.create(owner=self.M, role_name='manager')
+        with_reports.features.set(Feature.objects.filter(slug__in=['view_reports', 'view_orders']))
+        without = RolePermissionSet.objects.create(owner=self.other, role_name='manager')
+        without.features.set(Feature.objects.filter(slug__in=['view_orders']))
+        sub = RestaurantSubscription.objects.get(restaurant_owner=self.other)
+        sub.disabled_features.add(Feature.objects.get(slug='view_reports'))
+        mig.add_feature(real_apps, None)
+        self.assertTrue(with_reports.features.filter(pk=f.pk).exists())
+        self.assertFalse(without.features.filter(pk=f.pk).exists())
+        self.assertTrue(sub.disabled_features.filter(pk=f.pk).exists())
+        self.assertFalse(RestaurantSubscription.objects.get(restaurant_owner=self.M).disabled_features.filter(pk=f.pk).exists())

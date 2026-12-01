@@ -116,7 +116,7 @@ export function printableText(text) {
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')               // e-acute -> e
     .replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"')
     .replace(/[\u2010-\u2015\u2212\u2500-\u257F]/g, '-')             // dashes and box lines -> -
-    .replace(/\u2026/g, '...')
+    .replace(/\u2026/g, '.')                                 // one letter for one: lines keep their width
     .replace(/[\u00a0\u2007\u2009\u202f]/g, ' ')                      // phone time "3:45 PM" uses a special space
     .replace(/[^\x20-\x7E\n\r\t]/g, '?');                           // anything else the printer lacks
 }
@@ -302,7 +302,7 @@ function printBtClassic(opts) {
   return runBtJob(() => _printBtClassicNow(opts));
 }
 
-async function _printBtClassicNow({ order, payment, restaurantName, currencySymbol, staffName = '', decimals = 2, copy = false }) {
+async function _printBtClassicNow({ order, payment, restaurantName, currencySymbol, staffName = '', decimals = 2, copy = false, noDrawer = false }) {
   const mod = loadBtEscPos();
   if (!mod) throw new Error('BT Classic module not loaded');
 
@@ -438,7 +438,7 @@ async function _printBtClassicNow({ order, payment, restaurantName, currencySymb
 
   // Cash drawer kick after a receipt (ESC p 0 25 250) — never for a reprinted copy (no money
   // changes hands). The library's openDrawer sends the exact bytes; printText re-encoded 0xFA.
-  if (!isBill && !copy) {
+  if (!isBill && !copy && !noDrawer) {   // noDrawer: Test Print
     try {
       if (typeof BluetoothEscposPrinter.openDrawer === 'function') {
         await BluetoothEscposPrinter.openDrawer(0, 25, 250);
@@ -504,6 +504,7 @@ export async function printReceipt({
   staffName      = '',
   decimals       = 2,
   copy           = false,   // true = printed again from Receipts: marked "REPRINT - COPY"
+  noDrawer       = false,   // true = Test Print: never opens the cash drawer
 } = {}) {
   // A staff meal has no bill: "Print Bill" prints its slip (all items, no prices)
   if (order?.is_staff_meal && !payment) {
@@ -535,7 +536,7 @@ export async function printReceipt({
   if (mode === 'bluetooth' || mode === 'auto') {
     if (isBtClassicAvailable()) {
       try {
-        await printBtClassic({ order, payment, restaurantName, currencySymbol, staffName, decimals, copy });
+        await printBtClassic({ order, payment, restaurantName, currencySymbol, staffName, decimals, copy, noDrawer });
         return true;
       } catch (btErr) {
         if (__DEV__) console.warn('[Printer] BT Classic failed → fallback:', btErr?.message);
@@ -790,7 +791,9 @@ export async function printDaySummary({ summary, currencySymbol = '', printedBy 
       await _printDaySummaryBt({ summary, currencySymbol, printedBy });
       return { ok: true };
     } catch (btErr) {
-      if (mode === 'bluetooth') return { ok: false, message: btErr?.message || BT_MSG_NO_CONNECT };
+      // Native errors read like "Error not specified.": show our own clear messages only
+      const own = btErr?.message && (btErr.message.startsWith('No Bluetooth printer selected') || [BT_MSG_OFF, BT_MSG_NO_CONNECT, BT_MSG_DENIED].includes(btErr.message));
+      if (mode === 'bluetooth') return { ok: false, message: own ? btErr.message : BT_MSG_NO_CONNECT };
     }
   } else if (mode === 'bluetooth') {
     return { ok: false, message: BT_MSG_NO_CONNECT };

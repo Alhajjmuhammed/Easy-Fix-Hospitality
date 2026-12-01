@@ -322,6 +322,7 @@ export default function PrinterSettingsScreen() {
         restaurantName: restaurantName || 'My Restaurant',
         currencySymbol: currencySymbol || '$',
         decimals,
+        noDrawer:       true,   // a test never opens the cash drawer
       });
       if (isPrinterUnreachable(ok)) Alert.alert(t('Test Print Failed'), t('Printer not reachable'));
     } catch (err) {

@@ -27,7 +27,18 @@ def can_print_day_summary(user):
         return False
     if user.role.name not in ALLOWED_ROLES:
         return False
-    return bool(user.has_feature(FEATURE))
+    if not user.has_feature(FEATURE):
+        return False
+    # The summary shows the day's sales: never to anyone the reports are hidden from.
+    if user.role.name in ('owner', 'main_owner', 'branch_owner', 'manager'):
+        return bool(user.has_feature('view_reports'))       # owner unticked reports for managers / admin switched reports off
+    try:                                                     # cashier / customer care: blocked when the system
+        sub_owner = user._subscription_owner()               # admin switched reports off for the restaurant
+        if sub_owner and sub_owner.subscription.disabled_features.filter(slug='view_reports').exists():
+            return False
+    except Exception:
+        pass
+    return True
 
 
 def _restaurant_q(owner, prefix=''):

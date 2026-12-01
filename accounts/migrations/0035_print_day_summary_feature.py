@@ -1,6 +1,6 @@
 """
 Add the "Print Day Summary" permission: print the day's orders with the total, paid and unpaid.
-Owners always can; it is ticked on existing manager sets (managers can see the reports anyway).
+Owners always can; it is ticked on existing manager sets that can see the reports.
 Cashiers and customer care get it only when the owner ticks it in Roles & Permissions.
 Purely additive.
 """
@@ -16,8 +16,14 @@ def add_feature(apps, schema_editor):
     slug, name, description, category = FEATURE
     feature, _ = Feature.objects.get_or_create(slug=slug, defaults={'name': name, 'description': description,
                                                                     'category': category})
-    for rps in apps.get_model('accounts', 'RolePermissionSet').objects.filter(role_name='manager'):
+    # Only managers who can already see the reports (the summary shows the day's sales)
+    for rps in apps.get_model('accounts', 'RolePermissionSet').objects.filter(
+            role_name='manager', features__slug='view_reports').distinct():
         rps.features.add(feature)
+    # A restaurant whose reports the system admin switched off: the summary is off too
+    for sub in apps.get_model('accounts', 'RestaurantSubscription').objects.filter(
+            disabled_features__slug='view_reports').distinct():
+        sub.disabled_features.add(feature)
 
 
 def remove_feature(apps, schema_editor):
