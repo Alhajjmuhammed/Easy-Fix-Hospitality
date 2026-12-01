@@ -25,7 +25,7 @@ DEFAULT_ROLE_FEATURES = {
         # Staff
         'view_staff', 'manage_staff',
         # Reports
-        'view_reports', 'export_reports',
+        'view_reports', 'export_reports', 'print_day_summary',
         'view_feedback', 'reply_feedback',
         # Operations
         'view_waste', 'log_waste', 'manage_waste',
@@ -78,6 +78,7 @@ ALL_FEATURES = [
     ('void_payments',     'Void Payments',            'Void and reverse processed payments with audit trail', 'payments'),
     ('view_receipts',     'View & Print Receipts',    'View order receipts and reprint them on demand', 'payments'),
     ('owner_payments',    'Owner Panel Payments',     'Payments page in the owner/manager panel: take payment for any order, receipt only when ticked', 'payments'),
+    ('print_day_summary', 'Print Day Summary',        'Print all orders of the day with the total, paid and unpaid (cashier / customer care only when allowed here)', 'reports'),
     # Station
     ('kitchen_dashboard', 'Kitchen Dashboard',        'Access the kitchen order display and advance order status', 'station'),
     ('bar_dashboard',     'Bar Dashboard',            'Access the bar order display and advance order status', 'station'),

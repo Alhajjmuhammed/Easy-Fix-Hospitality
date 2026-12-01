@@ -785,3 +785,9 @@ msgstr "Imebatilishwa"
 
 msgid "Choose how the customer paid (Cash, Card or Mobile)"
 msgstr "Chagua jinsi mteja alivyolipa (Taslimu, Kadi au Simu)"
+
+msgid "BUFFET TICKET"
+msgstr "TIKETI YA BUFEE"
+
+msgid "SERVICE TICKET"
+msgstr "TIKETI YA HUDUMA"

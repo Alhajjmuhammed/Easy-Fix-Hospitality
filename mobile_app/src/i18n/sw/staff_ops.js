@@ -213,4 +213,7 @@ export default {
   'Location is turned off. Turn on location to share your position with the customer.':
     'Huduma ya mahali imezimwa. Iwashe ili mteja aone ulipo.',
   'Live tracking is not available for this delivery': 'Ufuatiliaji wa moja kwa moja haupatikani kwa usafirishaji huu',
+  'PAPER SIZE': 'UKUBWA WA KARATASI',
+  'Small printer': 'Printa ndogo',
+  'Big printer': 'Printa kubwa',
 };

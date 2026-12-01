@@ -26,7 +26,9 @@
 import { Platform, PermissionsAndroid } from 'react-native';
 import client from '../api/client';
 import { printReceiptLocal, printTicketLocal } from './printReceipt';
+import { daySummaryLines, printDaySummaryLocal } from './daySummary';
 import { usePrinterStore, settingsReadyPromise } from '../store/usePrinterStore';
+import { useAuthStore } from '../store/useAuthStore';
 
 // ─── BT Classic SPP helpers ──────────────────────────────────────────────────
 
@@ -105,6 +107,55 @@ async function requestBluetoothPermissions() {
 export const BT_MSG_OFF    = 'Bluetooth is off. Turn on Bluetooth and try again.';
 export const BT_MSG_NO_CONNECT = 'Could not connect to the printer. Make sure it is switched on, has paper and is close to the phone.';
 export const BT_MSG_DENIED = 'Bluetooth permission denied. Allow Nearby Devices in phone Settings → Apps → Easy Fix → Permissions.';
+
+// ─── Text the printer can print ───────────────────────────────────────────────
+// Thermal printers reliably print plain ASCII only. A box-drawing line ('─'), accents or
+// curly quotes come out as garbage on many printers (80 mm ones printed "-ñ-ñ-ñ").
+export function printableText(text) {
+  return String(text ?? '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')               // e-acute -> e
+    .replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2010-\u2015\u2212\u2500-\u257F]/g, '-')             // dashes and box lines -> -
+    .replace(/\u2026/g, '...')
+    .replace(/[\u00a0\u2007\u2009\u202f]/g, ' ')                      // phone time "3:45 PM" uses a special space
+    .replace(/[^\x20-\x7E\n\r\t]/g, '?');                           // anything else the printer lacks
+}
+
+/**
+ * Print one line. { bold } = real bold (same letter size, so lines keep their width).
+ * { big } = double width and height: only half as many letters fit, so text longer than
+ * that is printed bold instead (a big line that does not fit breaks in the middle).
+ * (The library's `fonttype: 1` is the printer's SMALL font, not bold: it was used for
+ * "bold" and made big lines wrap and right columns miss the edge.)
+ */
+function makeSay(P, width) {
+  const setBold = async (on) => { try { await P.setBlob(on ? 1 : 0); } catch (_) { /* optional */ } };
+  return async (text, o = {}) => {
+    const t = printableText(text);
+    const big = !!o.big && t.replace(/[\n\r]/g, '').length <= Math.floor(width / 2);
+    const bold = !!o.bold || (!!o.big && !big);
+    if (bold) await setBold(true);
+    try {
+      await P.printText(t, big ? { widthtimes: 1, heigthtimes: 1 } : {});
+    } finally {
+      if (bold) await setBold(false);
+    }
+  };
+}
+
+/** A currency symbol the printer can print: plain ones as they are, others as the code. */
+function asciiCurrency(symbol) {
+  const sym = symbol || '';
+  if (/^[\x20-\x7E]*$/.test(sym)) return sym;
+  const code = useAuthStore.getState?.()?.user?.currency_code;
+  return code ? `${code} ` : '';
+}
+
+/** Characters on one line: 32 on 58 mm paper, 48 on 80 mm paper (Printer Settings). */
+export function lineWidth() {
+  return usePrinterStore.getState().paperWidth === 80 ? 48 : 32;
+}
+
 
 // One Bluetooth job at a time: the library keeps a single pending connect, so two prints
 // at once (e.g. kitchen + bar tickets) could hang or interleave on the paper.
@@ -265,11 +316,12 @@ async function _printBtClassicNow({ order, payment, restaurantName, currencySymb
   // Connect (an already-open connection is fine; gives up after 15 s)
   await connectOrThrow(BluetoothManager, bluetoothDevice.address);
 
-  const sym = currencySymbol || '';
+  // Printers have plain letters only: a symbol such as € or ₦ prints as the currency code
+  const sym = asciiCurrency(currencySymbol);
   const fmt = (v) => { const n = parseFloat(v); return isNaN(n) ? (0).toFixed(decimals) : n.toFixed(decimals); };
-  const W   = 32; // 58mm paper = 32 chars; change to 48 for 80mm
+  const W   = lineWidth();   // 32 on 58 mm, 48 on 80 mm (Printer Settings)
   const pad = (l, r, w = W) => l + ' '.repeat(Math.max(1, w - l.length - r.length)) + r;
-  const dash = '─'.repeat(W);
+  const dash = '-'.repeat(W);
 
   const items    = order.items || order.order_items || [];
   const total    = parseFloat(order.total ?? order.total_amount ?? 0);
@@ -279,6 +331,7 @@ async function _printBtClassicNow({ order, payment, restaurantName, currencySymb
 
   const isBill = !payment;
   const A = BluetoothEscposPrinter.ALIGN;
+  const say = makeSay(BluetoothEscposPrinter, W);
 
   await BluetoothEscposPrinter.printerInit();
 
@@ -286,12 +339,12 @@ async function _printBtClassicNow({ order, payment, restaurantName, currencySymb
   await BluetoothEscposPrinter.printerAlign(A.CENTER);
   if (copy) {
     // A receipt printed again: a copy, never a second original
-    await BluetoothEscposPrinter.printText('*** REPRINT - COPY ***\n\r', { fonttype: 1 });
+    await say('*** REPRINT - COPY ***\n\r', { bold: true });
   }
-  await BluetoothEscposPrinter.printText(restaurantName.toUpperCase() + '\n\r', { fonttype: 1, widthtimes: 1, heigthtimes: 1 });
-  await BluetoothEscposPrinter.printText((isBill ? '** BILL **' : 'RECEIPT / TAX INVOICE') + '\n\r', { fonttype: 1 });
+  await say(restaurantName.toUpperCase() + '\n\r', { bold: true, big: true });
+  await say((isBill ? '** BILL **' : 'RECEIPT / TAX INVOICE') + '\n\r', { bold: true });
   await BluetoothEscposPrinter.printerAlign(A.LEFT);
-  await BluetoothEscposPrinter.printText(dash + '\n\r', {});
+  await say(dash + '\n\r', {});
 
   // Order reference line
   const orderNum = order.order_number || order.id || '';
@@ -302,82 +355,97 @@ async function _printBtClassicNow({ order, payment, restaurantName, currencySymb
     const receiptRef = payment?.id
       ? `RECEIPT #${String(payment.id).padStart(6, '0')}`
       : `RECEIPT #------`;
-    await BluetoothEscposPrinter.printText(`${receiptRef}\n\r`, { fonttype: 1 });
+    await say(`${receiptRef}\n\r`, { bold: true });
   } else {
-    await BluetoothEscposPrinter.printText(`ORDER #${orderNum}\n\r`, { fonttype: 1 });
+    await say(`ORDER #${orderNum}\n\r`, { bold: true });
   }
   await BluetoothEscposPrinter.printerAlign(A.LEFT);
-  await BluetoothEscposPrinter.printText(pad('Order:', `#${orderNum}`) + '\n\r', {});
-  await BluetoothEscposPrinter.printText(pad('Table:', String(tableNo)) + '\n\r', {});
-  await BluetoothEscposPrinter.printText(`Date : ${dateStr}\n\r`, {});
-  if (staffName) await BluetoothEscposPrinter.printText(pad('Staff:', staffName) + '\n\r', {});
-  await BluetoothEscposPrinter.printText(dash + '\n\r', {});
+  await say(pad('Order:', `#${orderNum}`) + '\n\r', {});
+  await say(pad('Table:', String(tableNo)) + '\n\r', {});
+  await say(`Date : ${dateStr}\n\r`, {});
+  if (staffName) await say(pad('Staff:', staffName) + '\n\r', {});
+  await say(dash + '\n\r', {});
 
   // Items
-  await BluetoothEscposPrinter.printText(pad('ITEM', 'PRICE') + '\n\r', { fonttype: 1 });
+  await say(pad('ITEM', 'PRICE') + '\n\r', { bold: true });
   for (const item of items) {
-    const name   = String(item.product_name || item.name || '').substring(0, W - 10);
+    const name   = String(item.product_name || item.name || '');
     const qty    = item.quantity || 1;
     const price  = parseFloat(
       item.total_price ??
       (item.unit_price != null ? item.unit_price * qty : null) ??
       (item.price != null ? item.price * qty : 0)
     ) || 0;
-    await BluetoothEscposPrinter.printText(pad(`${qty}x ${name}`, `${sym}${fmt(price)}`) + '\n\r', {});
+    const left = `${qty}x ${name}`;
+    const right = `${sym}${fmt(price)}`;
+    if (left.length + right.length + 1 <= W) {
+      await say(pad(left, right) + '\n\r', {});
+    } else {              // long name: the whole name, then the price at the right edge
+      await say(left + '\n\r', {});
+      await say(pad('', right) + '\n\r', {});
+    }
   }
-  await BluetoothEscposPrinter.printText(dash + '\n\r', {});
+  await say(dash + '\n\r', {});
 
   // Totals
-  await BluetoothEscposPrinter.printText(pad('Subtotal:', `${sym}${fmt(subtotal)}`) + '\n\r', {});
-  if (discount > 0) await BluetoothEscposPrinter.printText(pad('Discount:', `-${sym}${fmt(discount)}`) + '\n\r', {});
-  if (tax > 0)      await BluetoothEscposPrinter.printText(pad('Tax:', `${sym}${fmt(tax)}`) + '\n\r', {});
+  await say(pad('Subtotal:', `${sym}${fmt(subtotal)}`) + '\n\r', {});
+  if (discount > 0) await say(pad('Discount:', `-${sym}${fmt(discount)}`) + '\n\r', {});
+  if (tax > 0)      await say(pad('Tax:', `${sym}${fmt(tax)}`) + '\n\r', {});
   const deliveryFee = parseFloat(order.delivery_fee ?? 0);
-  if (deliveryFee > 0) await BluetoothEscposPrinter.printText(pad('Delivery fee:', `${sym}${fmt(deliveryFee)}`) + '\n\r', {});
+  if (deliveryFee > 0) await say(pad('Delivery fee:', `${sym}${fmt(deliveryFee)}`) + '\n\r', {});
 
   // Bill: partial payment rows
   const totalPaid = parseFloat(order.total_paid || 0);
   if (isBill && totalPaid > 0) {
-    await BluetoothEscposPrinter.printText(pad('Amount Paid:', `${sym}${fmt(totalPaid)}`) + '\n\r', {});
-    await BluetoothEscposPrinter.printText(pad('BALANCE DUE:', `${sym}${fmt(Math.max(0, total - totalPaid))}`) + '\n\r', { fonttype: 1 });
+    await say(pad('Amount Paid:', `${sym}${fmt(totalPaid)}`) + '\n\r', {});
+    await say(pad('BALANCE DUE:', `${sym}${fmt(Math.max(0, total - totalPaid))}`) + '\n\r', { bold: true });
   }
 
-  await BluetoothEscposPrinter.printText(dash + '\n\r', {});
+  await say(dash + '\n\r', {});
   const totalLabel = isBill ? 'TOTAL DUE:' : 'TOTAL:';
-  await BluetoothEscposPrinter.printText(pad(totalLabel, `${sym}${fmt(total)}`) + '\n\r', { fonttype: 1, widthtimes: 1, heigthtimes: 1 });
+  // Big letters: half as many fit on a line, so the TOTAL line is laid out on half the width
+  const bigTotal = pad(totalLabel, `${sym}${fmt(total)}`, Math.floor(W / 2));
+  if (bigTotal.length <= Math.floor(W / 2)) await say(bigTotal + '\n\r', { bold: true, big: true });
+  else await say(pad(totalLabel, `${sym}${fmt(total)}`) + '\n\r', { bold: true });   // too long for big letters
 
   // Receipt: payment section
   if (!isBill && payment) {
-    await BluetoothEscposPrinter.printText(dash + '\n\r', {});
+    await say(dash + '\n\r', {});
     const METHOD_LABELS = { cash: 'Cash', card: 'Card', digital: 'Digital', voucher: 'Voucher', loyalty: 'Loyalty points' };
     const methodLabel = METHOD_LABELS[payment.payment_method] || payment.payment_method || '';
     const amtPaid = parseFloat(payment.amount || 0);
     const change  = amtPaid > total ? amtPaid - total : 0;
-    await BluetoothEscposPrinter.printText(pad('Payment:', methodLabel) + '\n\r', {});
-    await BluetoothEscposPrinter.printText(pad('Amount Paid:', `${sym}${fmt(amtPaid)}`) + '\n\r', { fonttype: 1 });
-    if (change > 0) await BluetoothEscposPrinter.printText(pad('Change:', `${sym}${fmt(change)}`) + '\n\r', {});
+    await say(pad('Payment:', methodLabel) + '\n\r', {});
+    await say(pad('Amount Paid:', `${sym}${fmt(amtPaid)}`) + '\n\r', { bold: true });
+    if (change > 0) await say(pad('Change:', `${sym}${fmt(change)}`) + '\n\r', {});
   }
 
   // Footer
-  await BluetoothEscposPrinter.printText(dash + '\n\r', {});
+  await say(dash + '\n\r', {});
   await BluetoothEscposPrinter.printerAlign(A.CENTER);
   if (isBill) {
-    await BluetoothEscposPrinter.printText('*** THIS IS NOT A RECEIPT ***\n\r', { fonttype: 1 });
-    await BluetoothEscposPrinter.printText('Payment required\n\r', {});
-    await BluetoothEscposPrinter.printText('Thank you for dining with us!\n\r', {});
+    await say('*** THIS IS NOT A RECEIPT ***\n\r', { bold: true });
+    await say('Payment required\n\r', {});
+    await say('Thank you for dining with us!\n\r', {});
   } else {
-    await BluetoothEscposPrinter.printText('Thank you for dining with us!\n\r', {});
-    await BluetoothEscposPrinter.printText('Please come again\n\r', {});
+    await say('Thank you for dining with us!\n\r', {});
+    await say('Please come again\n\r', {});
   }
-  await BluetoothEscposPrinter.printText('\n\r\n\r\n\r', {});
+  await say('\n\r\n\r\n\r', {});
 
   await BluetoothEscposPrinter.printAndFeed(3);
   try { await BluetoothEscposPrinter.cutOnePoint(); } catch (_) {}
 
-  // Cash drawer kick after receipt (ESC p 0 25 250)
-  if (!isBill) {
+  // Cash drawer kick after a receipt (ESC p 0 25 250) — never for a reprinted copy (no money
+  // changes hands). The library's openDrawer sends the exact bytes; printText re-encoded 0xFA.
+  if (!isBill && !copy) {
     try {
-      const ESC_P = `\x1B\x70\x00\x19\xFA`;
-      await BluetoothEscposPrinter.printText(ESC_P, {});
+      if (typeof BluetoothEscposPrinter.openDrawer === 'function') {
+        await BluetoothEscposPrinter.openDrawer(0, 25, 250);
+      } else {
+        const ESC_P = `\x1B\x70\x00\x19\xFA`;
+        await BluetoothEscposPrinter.printText(ESC_P, {});
+      }
     } catch (_) { /* cash drawer is optional */ }
   }
 }
@@ -527,10 +595,10 @@ async function _printTicketBtClassicNow({ order, restaurantName, stationFilter =
   await connectOrThrow(BluetoothManager, bluetoothDevice.address);
 
   const BT_STATION_TITLES = {
-    kitchen: 'KITCHEN ORDER TICKET (KOT)',
-    bar:     'BAR ORDER TICKET (BOT)',
-    buffet:  'BUFFET ORDER TICKET',
-    service: 'SERVICE ORDER TICKET',
+    kitchen: 'KOT',
+    bar:     'BOT',
+    buffet:  'BUFFET TICKET',
+    service: 'SERVICE TICKET',
   };
   const BT_STATION_FOOTER = {
     kitchen: 'For kitchen preparation only',
@@ -544,7 +612,7 @@ async function _printTicketBtClassicNow({ order, restaurantName, stationFilter =
     : ((stationFilter && BT_STATION_TITLES[stationFilter]) || 'ORDER TICKET');
   const footerNote  = staffSlip ? 'Staff meal' : ((stationFilter && BT_STATION_FOOTER[stationFilter]) || 'For staff use only');
 
-  const W   = 32; // 58mm = 32 chars; change to 48 for 80mm
+  const W   = lineWidth();   // 32 on 58 mm, 48 on 80 mm (Printer Settings)
   const pad = (l, r, w = W) => l + ' '.repeat(Math.max(1, w - l.length - r.length)) + r;
   const dash = '-'.repeat(W);
   const allItems = order.items || order.order_items || [];
@@ -552,61 +620,62 @@ async function _printTicketBtClassicNow({ order, restaurantName, stationFilter =
     ? allItems.filter(i => (i.station || i.product?.station || 'kitchen') === stationFilter)
     : allItems;
   const A = BluetoothEscposPrinter.ALIGN;
+  const say = makeSay(BluetoothEscposPrinter, W);
 
   await BluetoothEscposPrinter.printerInit();
 
   // Header
   await BluetoothEscposPrinter.printerAlign(A.CENTER);
-  await BluetoothEscposPrinter.printText(ticketTitle + '\n\r', { fonttype: 1, widthtimes: 1, heigthtimes: 1 });
-  await BluetoothEscposPrinter.printText(restaurantName.toUpperCase() + '\n\r', {});
+  await say(ticketTitle + '\n\r', { bold: true, big: true });
+  await say(restaurantName.toUpperCase() + '\n\r', {});
   await BluetoothEscposPrinter.printerAlign(A.LEFT);
-  await BluetoothEscposPrinter.printText(dash + '\n\r', {});
+  await say(dash + '\n\r', {});
 
   // Order info
   const orderNum = order.order_number || order.id || '';
   const tableNo  = order.table_number ?? order.table_no ?? 'Takeaway';
   const timeStr  = new Date(order.created_at || Date.now()).toLocaleTimeString();
-  await BluetoothEscposPrinter.printText(pad('Order:', `#${orderNum}`) + '\n\r', {});
-  await BluetoothEscposPrinter.printText(pad('Table:', String(tableNo)) + '\n\r', {});
-  await BluetoothEscposPrinter.printText(`Time : ${timeStr}\n\r`, {});
-  if (orderedBy) await BluetoothEscposPrinter.printText(pad('By:', orderedBy) + '\n\r', {});
+  await say(pad('Order:', `#${orderNum}`) + '\n\r', {});
+  await say(pad('Table:', String(tableNo)) + '\n\r', {});
+  await say(`Time : ${timeStr}\n\r`, {});
+  if (orderedBy) await say(pad('By:', orderedBy) + '\n\r', {});
   if (staffSlip && order.staff_meal) {
     const sm = order.staff_meal;
     const who = `${sm.staff_name || ''}${sm.staff_role ? ` (${sm.staff_role})` : ''}`;
-    await BluetoothEscposPrinter.printText(`Staff: ${who}`.substring(0, W) + '\n\r', { fonttype: 1 });
-    if (sm.approved_by) await BluetoothEscposPrinter.printText(`Approved by: ${sm.approved_by}`.substring(0, W) + '\n\r', {});
+    await say(`Staff: ${who}`.substring(0, W) + '\n\r', { bold: true });
+    if (sm.approved_by) await say(`Approved by: ${sm.approved_by}`.substring(0, W) + '\n\r', {});
   }
-  await BluetoothEscposPrinter.printText(dash + '\n\r', {});
+  await say(dash + '\n\r', {});
 
   // Items — bold, no prices
   for (const item of items) {
-    const name = String(item.product_name || item.name || '').substring(0, W - 5);
+    const name = String(item.product_name || item.name || '');   // never cut: the printer wraps it
     const qty  = item.quantity || 1;
-    await BluetoothEscposPrinter.printText(`${qty}x  ${name}\n\r`, { fonttype: 1 });
+    await say(`${qty}x  ${name}\n\r`, { bold: true });
     if (item.special_notes) {
-      await BluetoothEscposPrinter.printText(`  -> ${item.special_notes}\n\r`, {});
+      await say(`  -> ${item.special_notes}\n\r`, {});
     }
   }
 
   // Notes / special instructions — strip offline dedup tags before printing
   const notes = (order.special_instructions || '').replace(/\[offline(?:-append)?:[^\]]*\]/g, '').trim();
   if (notes) {
-    await BluetoothEscposPrinter.printText(dash + '\n\r', {});
-    await BluetoothEscposPrinter.printText(`Notes: ${notes}\n\r`, {});
+    await say(dash + '\n\r', {});
+    await say(`Notes: ${notes}\n\r`, {});
   }
 
   // Totals line + station footer
   const totalItems = items.length;
   const totalQty   = items.reduce((acc, i) => acc + (i.quantity || 1), 0);
-  await BluetoothEscposPrinter.printText(dash + '\n\r', {});
-  await BluetoothEscposPrinter.printText(`Total Items: ${totalItems} | Total Qty: ${totalQty}\n\r`, {});
-  await BluetoothEscposPrinter.printText(dash + '\n\r', {});
+  await say(dash + '\n\r', {});
+  await say(`Total Items: ${totalItems} | Total Qty: ${totalQty}\n\r`, {});
+  await say(dash + '\n\r', {});
   await BluetoothEscposPrinter.printerAlign(A.CENTER);
-  await BluetoothEscposPrinter.printText(footerNote + '\n\r', {});
-  await BluetoothEscposPrinter.printText((staffSlip ? 'NO PAYMENT - NOT A SALE' : 'NOT FOR BILLING') + '\n\r', { fonttype: 1 });
+  await say(footerNote + '\n\r', {});
+  await say((staffSlip ? 'NO PAYMENT - NOT A SALE' : 'NOT FOR BILLING') + '\n\r', { bold: true });
 
   // Feed and cut — NO cash drawer (KOT/BOT don't open the drawer)
-  await BluetoothEscposPrinter.printText('\n\r\n\r\n\r', {});
+  await say('\n\r\n\r\n\r', {});
   await BluetoothEscposPrinter.printAndFeed(3);
   try { await BluetoothEscposPrinter.cutOnePoint(); } catch (_) {}
 }
@@ -662,3 +731,70 @@ export async function printOrderTicket(order, restaurantName = '', stationFilter
 // Re-export for screens that use them directly
 export { printReceiptLocal as printReceiptSystem } from './printReceipt';
 export { buildReceiptHtml }                        from './printReceipt';
+
+// ─── Day summary (Print Day Summary permission) ─────────────────────────────
+
+function _printDaySummaryBt(opts) {
+  return runBtJob(() => _printDaySummaryBtNow(opts));
+}
+
+async function _printDaySummaryBtNow({ summary, currencySymbol = '', printedBy = '' }) {
+  const mod = loadBtEscPos();
+  if (!mod) throw new Error('BT Classic module not loaded');
+  const { BluetoothEscposPrinter, BluetoothManager } = mod;
+  const { bluetoothDevice } = usePrinterStore.getState();
+  if (!bluetoothDevice?.address) {
+    throw new Error('No Bluetooth printer selected. Go to Settings → Printer Settings to choose a printer.');
+  }
+  await connectOrThrow(BluetoothManager, bluetoothDevice.address);
+  const lines = daySummaryLines(summary, lineWidth(), currencySymbol, printedBy);
+  await BluetoothEscposPrinter.printerInit();
+  await BluetoothEscposPrinter.printerAlign(BluetoothEscposPrinter.ALIGN.LEFT);
+  const say = makeSay(BluetoothEscposPrinter, lineWidth());
+  for (const l of lines) {
+    const strong = /^(TOTAL SALES|PAID|UNPAID):/.test(l) || l.trim() === 'DAY SUMMARY';
+    await say(l + '\n\r', strong ? { bold: true } : {});
+  }
+  await BluetoothEscposPrinter.printText('\n\r\n\r', {});
+  await BluetoothEscposPrinter.printAndFeed(3);
+  try { await BluetoothEscposPrinter.cutOnePoint(); } catch (_) {}   // never opens the cash drawer
+}
+
+/**
+ * Print the day summary where this phone prints receipts (Printer Settings):
+ * Bluetooth printer, the restaurant computer's receipt printer (Print Client), or the phone's
+ * print window. Returns { ok, message } — message is for the person, when there is one.
+ */
+export async function printDaySummary({ summary, currencySymbol = '', printedBy = '' }) {
+  await settingsReadyPromise;
+  const { mode } = usePrinterStore.getState();
+  const viaServer = async () => {
+    const res = await client.post('/reports/day-summary/print/');
+    if (!res.data?.success) throw new Error(res.data?.error || 'Could not print');
+    return { ok: true, message: res.data.message };
+  };
+  // The phone's print window: closing it without printing is a choice, not an error
+  const viaPhone = async () => {
+    const printed = await printDaySummaryLocal({ summary, currencySymbol, printedBy });
+    return { ok: printed, cancelled: !printed };
+  };
+  if (mode === 'system') {
+    return viaPhone();
+  }
+  if (mode === 'network') {
+    try { return await viaServer(); } catch (_) { /* fall back to the phone */ }
+    return viaPhone();
+  }
+  if (isBtClassicAvailable()) {
+    try {
+      await _printDaySummaryBt({ summary, currencySymbol, printedBy });
+      return { ok: true };
+    } catch (btErr) {
+      if (mode === 'bluetooth') return { ok: false, message: btErr?.message || BT_MSG_NO_CONNECT };
+    }
+  } else if (mode === 'bluetooth') {
+    return { ok: false, message: BT_MSG_NO_CONNECT };
+  }
+  try { return await viaServer(); } catch (_) { /* fall back to the phone */ }
+  return viaPhone();
+}

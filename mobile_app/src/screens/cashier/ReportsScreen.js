@@ -9,6 +9,7 @@ import NetInfo from '@react-native-community/netinfo';
 import client from '../../api/client';
 import { getOfflinePendingOrders, getSyncMeta, setSyncMeta, getLocalReportStats, getProducts } from '../../database/operations';
 import { useCurrency } from '../../hooks/useCurrency';
+import DaySummaryButton from '../../components/DaySummaryButton';
 import { useT, t as tNow } from '../../i18n';
 
 const PAYMENT_STATUS_COLOR = {
@@ -208,6 +209,8 @@ export default function CashierReportsScreen({ mode = 'cashier' }) {
         <Text variant="bodyLarge" style={{ marginTop: 12, textAlign: 'center', fontFamily: 'Poppins_600SemiBold' }}>
           {t(denied)}
         </Text>
+        {/* The day summary has its own permission: it may be allowed without the reports */}
+        <DaySummaryButton style={{ marginHorizontal: 0, marginTop: 24, alignSelf: 'stretch' }} />
       </ScrollView>
     );
   }
@@ -243,6 +246,8 @@ export default function CashierReportsScreen({ mode = 'cashier' }) {
             : t('Offline – showing data from local device. Connect for the full server report.')
           : t('{queued} queued for sync · {failed} failed – check below.', { queued: pendingOrders.length, failed: errorOrders.length })}
       </Banner>
+      {/* Today's orders with total, paid and unpaid (only for people allowed to print it) */}
+      <DaySummaryButton style={{ marginHorizontal: 0, marginTop: 0, marginBottom: 12 }} />
 
       {/* Sync-failed orders — always visible, requires staff action */}
       {errorOrders.length > 0 && (

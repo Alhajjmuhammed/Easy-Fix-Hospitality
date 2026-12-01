@@ -147,7 +147,7 @@ const MODES = [
 
 export default function PrinterSettingsScreen() {
   const t = useT();
-  const { mode, bluetoothDevice, autoPrintAfterPayment, localKotBot, saveSettings } = usePrinterStore();
+  const { mode, bluetoothDevice, autoPrintAfterPayment, localKotBot, paperWidth, saveSettings } = usePrinterStore();
   const user = useAuthStore((s) => s.user);
   const restaurantName = user?.restaurant_name || '';
   const currencySymbol = user?.currency_symbol || '';
@@ -317,7 +317,8 @@ export default function PrinterSettingsScreen() {
       };
       const ok = await printReceipt({
         order:          demoOrder,
-        payment:        { payment_method: 'cash', amount: '11.50', created_at: new Date().toISOString(), id: 999999 },
+        // No id: a test is never sent to the server (Network mode skipped it: nothing printed)
+        payment:        { payment_method: 'cash', amount: '11.50', created_at: new Date().toISOString() },
         restaurantName: restaurantName || 'My Restaurant',
         currencySymbol: currencySymbol || '$',
         decimals,
@@ -463,6 +464,28 @@ export default function PrinterSettingsScreen() {
                 }}
               />
             )}
+
+            {/* Paper size: 80 mm printers fit 48 characters a line, 58 mm ones 32 */}
+            <Text style={[styles.sectionLabel, { marginTop: 14 }]}>{t('PAPER SIZE')}</Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              {[58, 80].map((mm) => {
+                const on = (paperWidth === 80 ? 80 : 58) === mm;
+                return (
+                  <TouchableOpacity
+                    key={mm}
+                    onPress={() => saveSettings({ paperWidth: mm })}
+                    activeOpacity={0.7}
+                    style={{ flex: 1, paddingVertical: 12, borderRadius: 10, alignItems: 'center',
+                             borderWidth: 2, borderColor: on ? '#2C3E50' : '#ccc', backgroundColor: on ? '#2C3E50' : '#fff' }}
+                  >
+                    <Text style={{ fontWeight: '700', color: on ? '#fff' : '#333' }}>{mm} mm</Text>
+                    <Text style={{ fontSize: 11, color: on ? '#eee' : '#777' }}>
+                      {mm === 58 ? t('Small printer') : t('Big printer')}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
         )}
 

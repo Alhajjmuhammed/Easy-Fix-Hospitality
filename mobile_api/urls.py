@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import auth, menu, tables, orders, payments, bill_requests, sync, reports, waste, restaurants, delivery, reservations, feedback, staff_meals
+from .views import auth, menu, tables, orders, payments, bill_requests, sync, reports, waste, restaurants, delivery, reservations, feedback, staff_meals, day_summary
 from attendance import views_mobile as attendance
 from cashier import views_loyalty as loyalty
 from cashier import views_mobile_money as mobile_money
@@ -54,6 +54,8 @@ urlpatterns = [
     path('reports/cc/',      reports.cc_reports,      name='cc_reports'),
     path('reports/revenue/', reports.owner_reports,   name='owner_reports'),
     path('reports/cashier/', reports.cashier_reports, name='cashier_reports'),
+    path('reports/day-summary/',       day_summary.day_summary,       name='day_summary'),
+    path('reports/day-summary/print/', day_summary.print_day_summary, name='print_day_summary'),
 
     # ── Waste Management ─────────────────────────────────────────────────
     path('waste/', waste.waste, name='waste'),

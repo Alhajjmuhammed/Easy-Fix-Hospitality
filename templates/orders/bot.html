@@ -240,7 +240,7 @@
             {% if send_attempted and not sent_to_printer %}<div class="no-print" style="background:#fff;color:#000;text-align:center;font-weight:normal;padding:6px;margin:0 0 6px;border:1px solid #000;">{% if print_client_missing %}{% translate "The Print Client is not running, so this computer's print window opened. Start the Print Client to print straight to the printer." %}{% else %}{% translate "Could not send to the printer. Press Print to print from this computer." %}{% endif %}</div>{% endif %}
         <!-- Header -->
         <div class="bot-header">
-            <div class="bot-title">{% translate "BAR ORDER TICKET" %}</div>
+            <div class="bot-title">BOT</div>
             <div class="restaurant-name">{{ restaurant_name|upper }}</div>
             <span class="station-badge">{% translate "BAR STATION" %}</span>
         </div>

@@ -189,10 +189,10 @@ export async function printReceiptLocal(opts) {
  */
 export function buildOrderTicketHtml({ order, restaurantName = 'Restaurant', stationFilter = null, orderedBy = '' }) {
   const STATION_TITLES = {
-    kitchen: 'KITCHEN ORDER TICKET (KOT)',
-    bar:     'BAR ORDER TICKET (BOT)',
-    buffet:  'BUFFET ORDER TICKET',
-    service: 'SERVICE ORDER TICKET',
+    kitchen: 'KOT',
+    bar:     'BOT',
+    buffet:  'BUFFET TICKET',
+    service: 'SERVICE TICKET',
   };
   const SECTION_LABELS = {
     kitchen: 'KITCHEN ITEMS:',
@@ -226,7 +226,8 @@ export function buildOrderTicketHtml({ order, restaurantName = 'Restaurant', sta
   const items       = stationFilter
     ? allItems.filter(i => (i.station || i.product?.station || 'kitchen') === stationFilter)
     : allItems;
-  const notes       = (order.special_instructions || '').trim();
+  // Offline orders carry a hidden sync tag in their notes; never print it (same as Bluetooth)
+  const notes       = (order.special_instructions || '').replace(/\[offline(?:-append)?:[^\]]*\]/g, '').trim();
   const totalItems  = items.length;
   const totalQty    = items.reduce((acc, i) => acc + (i.quantity || 1), 0);
 

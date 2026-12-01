@@ -24,6 +24,7 @@ class UserSerializer(serializers.ModelSerializer):
     delivery_fee_taxable = serializers.SerializerMethodField()
     free_delivery_minimum = serializers.SerializerMethodField()
     can_staff_meal = serializers.SerializerMethodField()
+    can_print_day_summary = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -32,6 +33,7 @@ class UserSerializer(serializers.ModelSerializer):
             'phone_number', 'address', 'date_joined', 'last_login',
             'role_name', 'restaurant_name', 'restaurant_logo_url', 'currency_code', 'currency_symbol', 'tax_rate',
             'delivery_fee', 'delivery_fee_taxable', 'free_delivery_minimum', 'can_staff_meal',
+            'can_print_day_summary',
         ]
 
     def get_can_staff_meal(self, obj):
@@ -39,6 +41,14 @@ class UserSerializer(serializers.ModelSerializer):
         try:
             from orders.staff_meals import can_record_staff_meal
             return can_record_staff_meal(obj)
+        except Exception:
+            return False
+
+    def get_can_print_day_summary(self, obj):
+        """May this person print the day summary (owner always, others when allowed)?"""
+        try:
+            from orders.day_summary import can_print_day_summary
+            return can_print_day_summary(obj)
         except Exception:
             return False
 

@@ -215,4 +215,12 @@ export default {
   'quality_issue': 'tatizo la ubora',
   'wasted': 'imepotea',
   'unknown': 'haijulikani',
+  'Print Day Summary': 'Chapisha Muhtasari wa Siku',
+  'Day summary': 'Muhtasari wa siku',
+  'Could not print the day summary.': 'Imeshindikana kuchapisha muhtasari wa siku.',
+  'No internet connection. The day summary needs the internet.': 'Hakuna intaneti. Muhtasari wa siku unahitaji intaneti.',
+  'Day summary sent to the receipt printer.': 'Muhtasari wa siku umetumwa kwenye printa ya risiti.',
+  'Day summary queued. It prints when the Print Client on the restaurant computer is running.': 'Muhtasari wa siku uko kwenye foleni. Utachapishwa Print Client kwenye kompyuta ya mgahawa ikiwashwa.',
+  'Printing through the restaurant computer is not set up.': 'Uchapishaji kupitia kompyuta ya mgahawa haujawekwa.',
+  "You don't have permission to print the day summary. Ask the owner to allow it in Roles & Permissions.": 'Huna ruhusa ya kuchapisha muhtasari wa siku. Mwombe mmiliki akuruhusu kwenye Majukumu na Ruhusa.',
 };

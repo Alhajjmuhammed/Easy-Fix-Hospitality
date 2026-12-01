@@ -41,6 +41,9 @@ export const usePrinterStore = create((set, get) => ({
   /** true when localKotBot was switched on by choosing a Bluetooth printer (not by hand) */
   kotBotAuto: false,
 
+  /** Bluetooth paper width in mm: 58 (32 characters a line) or 80 (48 characters a line) */
+  paperWidth: 58,
+
   /** true once loadSettings() has resolved — guards against cold-start race */
   settingsLoaded: false,
 
@@ -56,6 +59,7 @@ export const usePrinterStore = create((set, get) => ({
           autoPrintAfterPayment: saved.autoPrintAfterPayment ?? true,
           localKotBot:           saved.localKotBot           ?? false,
           kotBotAuto:            saved.kotBotAuto            ?? false,
+          paperWidth:            saved.paperWidth === 80 ? 80 : 58,
         });
       }
     } catch (_) {}
@@ -65,7 +69,7 @@ export const usePrinterStore = create((set, get) => ({
 
   /** Clear all printer settings on logout so the next user starts fresh. */
   resetSettings: async () => {
-    set({ mode: 'auto', bluetoothDevice: null, autoPrintAfterPayment: true, localKotBot: false, kotBotAuto: false });
+    set({ mode: 'auto', bluetoothDevice: null, autoPrintAfterPayment: true, localKotBot: false, kotBotAuto: false, paperWidth: 58 });
     try { await AsyncStorage.removeItem(STORAGE_KEY); } catch (_) {}
   },
 
@@ -87,6 +91,7 @@ export const usePrinterStore = create((set, get) => ({
           autoPrintAfterPayment: next.autoPrintAfterPayment,
           localKotBot:           next.localKotBot,
           kotBotAuto:            next.kotBotAuto,
+          paperWidth:            next.paperWidth,
         }),
       );
     } catch (_) {}

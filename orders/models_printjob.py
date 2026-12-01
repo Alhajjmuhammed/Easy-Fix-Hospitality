@@ -21,6 +21,7 @@ class PrintJob(models.Model):
         ('buffet', 'Buffet Order Ticket'),
         ('service', 'Service Order Ticket'),
         ('staff_meal', 'Staff Meal Slip'),
+        ('day_summary', 'Day Summary'),
     ]
     
     STATUS_CHOICES = [

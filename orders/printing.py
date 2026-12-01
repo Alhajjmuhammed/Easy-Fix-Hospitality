@@ -798,7 +798,7 @@ class ThermalPrinter:
         
         # Header
         lines.append("=" * width)
-        lines.append("KITCHEN ORDER TICKET (KOT)".center(width))
+        lines.append("KOT".center(width))
         lines.append("=" * width)
         
         # Restaurant info - use unified function
@@ -871,7 +871,7 @@ class ThermalPrinter:
         
         # Header
         lines.append("=" * width)
-        lines.append("BAR ORDER TICKET (BOT)".center(width))
+        lines.append("BOT".center(width))
         lines.append("=" * width)
         
         # Restaurant info - use unified function
@@ -944,7 +944,7 @@ class ThermalPrinter:
         
         # Header
         lines.append("=" * width)
-        lines.append("BUFFET ORDER TICKET".center(width))
+        lines.append("BUFFET TICKET".center(width))
         lines.append("=" * width)
         
         # Restaurant info - use unified function
@@ -1017,7 +1017,7 @@ class ThermalPrinter:
         
         # Header
         lines.append("=" * width)
-        lines.append("SERVICE ORDER TICKET".center(width))
+        lines.append("SERVICE TICKET".center(width))
         lines.append("=" * width)
         
         # Restaurant info - use unified function
@@ -1898,7 +1898,7 @@ def _generate_kot_content(order):
     
     # Header
     lines.append("=" * width)
-    lines.append("KITCHEN ORDER TICKET (KOT)".center(width))
+    lines.append("KOT".center(width))
     lines.append("=" * width)
     
     # Restaurant info - use unified function
@@ -1972,7 +1972,7 @@ def _generate_bot_content(order):
     
     # Header
     lines.append("=" * width)
-    lines.append("BAR ORDER TICKET (BOT)".center(width))
+    lines.append("BOT".center(width))
     lines.append("=" * width)
     
     # Restaurant info - use unified function
@@ -2046,7 +2046,7 @@ def _generate_buffet_content(order):
     
     # Header
     lines.append("=" * width)
-    lines.append("BUFFET ORDER TICKET".center(width))
+    lines.append("BUFFET TICKET".center(width))
     lines.append("=" * width)
     
     # Restaurant info - use unified function
@@ -2120,7 +2120,7 @@ def _generate_service_content(order):
     
     # Header
     lines.append("=" * width)
-    lines.append("SERVICE ORDER TICKET".center(width))
+    lines.append("SERVICE TICKET".center(width))
     lines.append("=" * width)
     
     # Restaurant info - use unified function
@@ -2194,7 +2194,7 @@ def _generate_kot_content_for_items(order, items_list):
     
     # Header
     lines.append("=" * width)
-    lines.append("KITCHEN ORDER TICKET (KOT)".center(width))
+    lines.append("KOT".center(width))
     lines.append("*** ADDITIONAL ITEMS ***".center(width))
     lines.append("=" * width)
     
@@ -2264,7 +2264,7 @@ def _generate_bot_content_for_items(order, items_list):
     
     # Header
     lines.append("=" * width)
-    lines.append("BAR ORDER TICKET (BOT)".center(width))
+    lines.append("BOT".center(width))
     lines.append("*** ADDITIONAL ITEMS ***".center(width))
     lines.append("=" * width)
     
@@ -2334,7 +2334,7 @@ def _generate_buffet_content_for_items(order, items_list):
     
     # Header
     lines.append("=" * width)
-    lines.append("BUFFET ORDER TICKET".center(width))
+    lines.append("BUFFET TICKET".center(width))
     lines.append("*** ADDITIONAL ITEMS ***".center(width))
     lines.append("=" * width)
     
@@ -2404,7 +2404,7 @@ def _generate_service_content_for_items(order, items_list):
     
     # Header
     lines.append("=" * width)
-    lines.append("SERVICE ORDER TICKET".center(width))
+    lines.append("SERVICE TICKET".center(width))
     lines.append("*** ADDITIONAL ITEMS ***".center(width))
     lines.append("=" * width)
     

@@ -20,6 +20,7 @@ import { getOfflinePendingOrders, getSyncMeta, setSyncMeta, getLocalReportStats,
 import { useCurrency } from '../../hooks/useCurrency';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useT } from '../../i18n';
+import DaySummaryButton from '../../components/DaySummaryButton';
 
 const PAYMENT_STATUS_COLOR = {
   unpaid:  '#C62828',
@@ -178,6 +179,8 @@ export default function CCReportsScreen() {
         <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchReport(true); }} />
       }
     >
+      {/* Today's orders with total, paid and unpaid (only for people allowed to print it) */}
+      <DaySummaryButton style={{ marginHorizontal: 0, marginTop: 0, marginBottom: 12 }} />
       {/* Product picker modal */}
       <Modal visible={showPicker} transparent animationType="slide" onRequestClose={() => setShowPicker(false)}>
         <View style={styles.pickerOverlay}>

@@ -24,7 +24,7 @@ export default function OrderConfirmationScreen({ route, navigation }) {
     if (orderId) {
       navigation.replace('OrderTracking', { orderId });
     } else {
-      navigation.getParent()?.navigate('MyOrders');
+      goToOrdersTab();
     }
   };
 
@@ -58,8 +58,22 @@ export default function OrderConfirmationScreen({ route, navigation }) {
     }
   };
 
+  // "View My Orders": customers, cashiers and managers have a My Orders tab; customer care
+  // keeps its orders on the Dashboard ("My Recent Orders") and has no My Orders tab, so the
+  // button did nothing for them. Go to whichever exists, and leave the order screens behind
+  // so the Order tab starts fresh next time.
+  const goToOrdersTab = () => {
+    const tabs = navigation.getParent();
+    const names = tabs?.getState?.()?.routeNames || [];
+    const target = names.includes('MyOrders') ? 'MyOrders' : (names.includes('Dashboard') ? 'Dashboard' : null);
+    if (!tabs || !target) return false;
+    if (navigation.canGoBack?.()) navigation.popToTop();
+    tabs.navigate(target);
+    return true;
+  };
+
   const handleViewOrders = () => {
-    navigation.getParent()?.navigate('MyOrders');
+    goToOrdersTab();
   };
 
   return (
