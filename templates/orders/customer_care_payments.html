@@ -332,6 +332,7 @@
                             <option value="card">{% translate "Card" %}</option>
                             <option value="mobile">{% translate "Mobile Payment" %}</option>
                         </select>
+                        <div class="invalid-feedback">{% translate "Choose how the customer paid (Cash, Card or Mobile)" %}</div>
                     </div>
                     
                     <div class="mb-3">
@@ -362,7 +363,7 @@
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
                     <i class="bi bi-x-circle"></i> {% translate "Cancel" %}
                 </button>
-                <button type="button" class="btn btn-success" onclick="submitPayment()">
+                <button type="button" class="btn btn-success" id="submitPaymentBtn" onclick="submitPayment()">
                     <i class="bi bi-check-circle"></i> {% translate "Process Payment" %}
                 </button>
             </div>
@@ -441,6 +442,8 @@ function processPayment(orderId, orderNumber, balance) {
     document.getElementById('orderId').value = orderId;
     document.getElementById('modalOrderNumber').textContent = orderNumber;
     document.getElementById('paymentForm').reset();   // first: reset() would empty the boxes filled below
+    document.querySelectorAll('#paymentForm .is-invalid').forEach(el => el.classList.remove('is-invalid'));
+    document.getElementById('submitPaymentBtn').disabled = false;
     document.getElementById('orderId').value = orderId;
     document.getElementById('amountDue').value = balance.toFixed(2);
     document.getElementById('amountPaid').value = balance.toFixed(2);
@@ -449,10 +452,19 @@ function processPayment(orderId, orderNumber, balance) {
 
 function submitPayment() {
     const form = document.getElementById('paymentForm');
+    const methodBox = document.getElementById('paymentMethod');
+    if (!methodBox.value) {                       // clear, lasting message (the browser bubble vanishes)
+        methodBox.classList.add('is-invalid');
+        methodBox.focus();
+        return;
+    }
     if (!form.checkValidity()) {
         form.reportValidity();
         return;
     }
+    const sendBtn = document.getElementById('submitPaymentBtn');
+    if (sendBtn.disabled) return;                 // already sending: never take the same payment twice
+    sendBtn.disabled = true;
     
     const formData = new FormData(form);
     const orderId = document.getElementById('orderId').value;
@@ -486,6 +498,7 @@ function submitPayment() {
             alert(CCP_T.paidOk);
             window.location.reload();
         } else {
+            sendBtn.disabled = false;             // not taken: let them correct it and try again
             alert(data.error || CCP_T.paidFail);
             if (data.error && data.error.toLowerCase().includes('already fully paid')) {
                 paymentModal.hide();
@@ -495,9 +508,15 @@ function submitPayment() {
     })
     .catch(error => {
         console.error('Error:', error);
+        sendBtn.disabled = false;
         alert(CCP_T.conn);
     });
 }
+
+document.addEventListener('DOMContentLoaded', function () {
+    const methodBox = document.getElementById('paymentMethod');
+    if (methodBox) methodBox.addEventListener('change', () => methodBox.classList.remove('is-invalid'));
+});
 
 // Owner panel "View": the owners' order details (who took it, who was paid) in a window
 function viewOrder(orderId) {

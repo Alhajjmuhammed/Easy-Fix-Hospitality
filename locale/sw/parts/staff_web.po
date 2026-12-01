@@ -782,3 +782,6 @@ msgstr "Imepokelewa na"
 
 msgid "Voided"
 msgstr "Imebatilishwa"
+
+msgid "Choose how the customer paid (Cash, Card or Mobile)"
+msgstr "Chagua jinsi mteja alivyolipa (Taslimu, Kadi au Simu)"

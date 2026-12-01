@@ -349,3 +349,10 @@ class OwnerPaymentsOptionsTests(Base):
         self.assertIn('id="orderViewModal"', html)
         cc = self.web(self.CC).get(PAY_PAGE).content.decode()                     # customer care: unchanged
         self.assertNotIn('viewOrder(', cc.split('function viewOrder')[0])
+
+    def test_pay_window_explains_missing_method_and_blocks_double_click(self):
+        for u in (self.M, self.CC):
+            html = self.web(u).get(PAY_PAGE).content.decode()
+            self.assertIn('Choose how the customer paid', html)                   # lasting message, not a bubble
+            self.assertIn('id="submitPaymentBtn"', html)
+            self.assertIn('if (sendBtn.disabled) return;', html)                  # one payment per click
