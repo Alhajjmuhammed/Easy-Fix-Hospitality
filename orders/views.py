@@ -2892,8 +2892,9 @@ def customer_care_dashboard(request):
         'cancelled_orders': _stats['cancelled_orders'] or 0,
     }
     
-    # Get recent orders (last 10) placed by this customer care user from their restaurant
-    recent_orders = user_orders.select_related(
+    # Recent orders: the latest 10 of TODAY placed by this customer care user (older orders
+    # are under "View All"); same day rule as the statistics above
+    recent_orders = today_orders.select_related(
         'table_info', 'table_info__owner', 'confirmed_by'
     ).prefetch_related(
         'order_items__product'

@@ -366,3 +366,21 @@ class OwnerPaymentsOptionsTests(Base):
         self.assertNotIn('alert', box)
         self.assertIn("querySelectorAll('.alert-dismissible.alert-success, .alert-dismissible.alert-info')", html)
         self.assertIsNone(re.search(r"querySelectorAll\('\.alert-success, \.alert-info'\)", html))
+
+
+class CustomerCareRecentOrdersTests(Base):
+    def test_recent_orders_are_today_only(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        mk = lambda n: Order.objects.create(order_number=n, table_info=self.T, ordered_by=self.CC, status='pending',
+                                            total_amount=D('1000.00'))
+        old, new = mk('CC-OLD-1'), mk('CC-NEW-1')
+        Order.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(days=1))
+        c = Client(); c.force_login(self.CC)
+        r = c.get('/orders/customer-care/')
+        self.assertEqual(r.status_code, 200)
+        html = r.content.decode()
+        self.assertIn('CC-NEW-1', html)
+        self.assertNotIn('CC-OLD-1', html)
+        Order.objects.filter(pk=new.pk).update(created_at=timezone.now() - timedelta(days=1))
+        self.assertIn('No orders today', c.get('/orders/customer-care/').content.decode())

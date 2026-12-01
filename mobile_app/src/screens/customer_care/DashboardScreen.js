@@ -164,6 +164,13 @@ export default function CCDashboardScreen({ navigation }) {
   const [tableMenuVisible, setTableMenuVisible] = useState(false);
   const [transferring, setTransferring]         = useState(false);
 
+  // "My Recent Orders" and "Today's Summary" are about today (same as the server's period=today)
+  const isToday = (o) => {
+    const d = new Date(o?.created_at || 0);
+    const n = new Date();
+    return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  };
+
   const fetchAll = useCallback(async (silent = false) => {
     if (!silent && mountedRef.current) setLoading(true);
     try {
@@ -194,7 +201,7 @@ export default function CCDashboardScreen({ navigation }) {
         setIsOffline(false);
         try { await cacheOrders(orders); } catch { /* best-effort */ }
       } else {
-        const cached = await getOrders();
+        const cached = (await getOrders()).filter(isToday);   // saved orders of any day: today's only
         if (!mountedRef.current) return;
         const allOrders = [...offlinePending, ...cached];
         setRecentOrders(allOrders.slice(0, 10));
@@ -210,7 +217,7 @@ export default function CCDashboardScreen({ navigation }) {
     } catch (err) {
       try {
         const offlinePending = await getOfflinePendingOrders();
-        const cached = await getOrders();
+        const cached = (await getOrders()).filter(isToday);   // saved orders of any day: today's only
         if (!mountedRef.current) return;
         const allOrders = [...offlinePending, ...cached];
         setRecentOrders(allOrders.slice(0, 10));

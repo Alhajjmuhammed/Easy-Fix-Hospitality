@@ -791,3 +791,9 @@ msgstr "TIKETI YA BUFEE"
 
 msgid "SERVICE TICKET"
 msgstr "TIKETI YA HUDUMA"
+
+msgid "No orders today"
+msgstr "Hakuna oda leo"
+
+msgid "Orders you place today appear here. Older orders are under View All."
+msgstr "Oda unazoweka leo zinaonekana hapa. Oda za zamani ziko kwenye Ona Zote."
