@@ -797,3 +797,21 @@ msgstr "Hakuna oda leo"
 
 msgid "Orders you place today appear here. Older orders are under View All."
 msgstr "Oda unazoweka leo zinaonekana hapa. Oda za zamani ziko kwenye Ona Zote."
+
+msgid "Pay selected"
+msgstr "Lipa zilizochaguliwa"
+
+msgid "Select all unpaid orders"
+msgstr "Chagua oda zote ambazo hazijalipwa"
+
+msgid "Select"
+msgstr "Chagua"
+
+msgid "Pay selected orders"
+msgstr "Lipa oda zilizochaguliwa"
+
+msgid "Total to receive"
+msgstr "Jumla ya kupokea"
+
+msgid "Each order is paid in full and gets its own receipt. If one order cannot be paid, nothing is charged."
+msgstr "Kila oda inalipwa yote na inapata risiti yake. Ikiwa oda moja haiwezi kulipwa, hakuna kinachotozwa."

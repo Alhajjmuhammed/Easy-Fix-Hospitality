@@ -7,6 +7,7 @@ urlpatterns = [
     path('', views.cashier_dashboard, name='dashboard'),
     path('my-orders/', views.my_orders, name='my_orders'),
     path('process-payment/<int:order_id>/', views.process_payment, name='process_payment'),
+    path('process-bulk-payment/', views.process_bulk_payment, name='process_bulk_payment'),
     path('void-payment/<int:payment_id>/', views.void_payment, name='void_payment'),
     path('cancel-order/<int:order_id>/', views.cancel_order, name='cancel_order'),
     path('transfer-table/<int:order_id>/', views.transfer_table, name='transfer_table'),

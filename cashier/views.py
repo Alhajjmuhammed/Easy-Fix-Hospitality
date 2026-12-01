@@ -562,6 +562,106 @@ def process_payment(request, order_id):
         return JsonResponse({'error': 'Error processing payment. Please try again.'}, status=400)
 
 
+BULK_PAY_MAX = 100
+BULK_PAY_METHODS = ('cash', 'card', 'mobile', 'digital')
+
+
+@login_required
+@require_http_methods(["POST"])
+@rate_limit_payment
+@transaction.atomic
+def process_bulk_payment(request):
+    """
+    Owner panel "Pay selected": pay the whole remaining balance of several orders at once.
+    Each order gets its own Payment (reports, receipts and voids work as for a single
+    payment). All or nothing: if any order cannot be paid, nothing is charged.
+    Owners and managers only (the owner panel Payments page permissions).
+    """
+    user = request.user
+    if not (user.is_owner() or user.is_main_owner() or user.is_branch_owner() or user.is_manager()):
+        return JsonResponse({'error': 'Access denied'}, status=403)
+    if not (user.has_feature('process_payments') and user.has_feature('owner_payments')):
+        return JsonResponse({'error': 'Access denied'}, status=403)
+    try:
+        data = json.loads(request.body or b'{}')
+    except ValueError:
+        return JsonResponse({'error': 'Invalid request'}, status=400)
+    raw_ids = data.get('order_ids') or []
+    try:
+        order_ids = sorted({int(i) for i in raw_ids})      # sorted: rows are always locked in the same order
+    except (TypeError, ValueError):
+        return JsonResponse({'error': 'Invalid order list'}, status=400)
+    if not order_ids:
+        return JsonResponse({'error': 'Select at least one order.'}, status=400)
+    if len(order_ids) > BULK_PAY_MAX:
+        return JsonResponse({'error': f'Select at most {BULK_PAY_MAX} orders at a time.'}, status=400)
+    payment_method = data.get('payment_method')
+    if payment_method not in BULK_PAY_METHODS:
+        return JsonResponse({'error': 'Choose how the customer paid (Cash, Card or Mobile).'}, status=400)
+    from accounts.security_utils import sanitize_notes
+    notes = sanitize_notes(str(data.get('notes') or '')) or ''
+
+    owner = get_owner_filter(user)
+    scope = Order.objects.filter(
+        Q(table_info__owner=owner) |
+        Q(table_info__restaurant__main_owner=owner) |
+        Q(table_info__restaurant__branch_owner=owner) |
+        (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner=owner) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner=owner)) |
+        (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner__in=managed_owner_ids(owner)) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner__in=managed_owner_ids(owner)))
+    )
+    # 1. Lock and check every order before any money is recorded
+    plan = []
+    for oid in order_ids:
+        try:
+            order = locked_get(scope, id=oid)
+        except Exception:
+            return JsonResponse({'error': 'One of the selected orders was not found. Refresh the page and try again.'}, status=400)
+        if order.status in NOT_PAYABLE_STATUSES:
+            return JsonResponse({'error': f'Order {order.order_number} is cancelled and cannot be paid. Nothing was charged.'}, status=400)
+        if order.payment_status == 'staff_meal':
+            return JsonResponse({'error': f'Order {order.order_number} is a staff meal: it is not paid. Nothing was charged.'}, status=400)
+        paid = order.payments.filter(is_voided=False).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        remaining = (order.total_amount - paid).quantize(Decimal('0.01'))
+        if remaining <= 0:
+            return JsonResponse({'error': f'Order {order.order_number} is already paid. Refresh the page; nothing was charged.'}, status=400)
+        plan.append((order, remaining))
+
+    # 2. Record one payment per order (its whole remaining balance)
+    payments, total = [], Decimal('0.00')
+    for order, remaining in plan:
+        payment = Payment.objects.create(order=order, amount=remaining, payment_method=payment_method,
+                                         processed_by=user, notes=notes)
+        order.payment_status = 'paid'
+        order.save(update_fields=['payment_status'])
+        order.release_table()
+        payments.append(payment)
+        total += remaining
+        try:
+            from accounts.security_utils import log_security_event, get_client_ip
+            log_security_event(
+                event_type='payment_processed', user=user,
+                description=f"Bulk payment of {remaining} for Order #{order.order_number}",
+                ip_address=get_client_ip(request),
+                extra_data={'order_id': order.id, 'order_number': order.order_number, 'amount': str(remaining),
+                            'payment_method': payment_method, 'payment_status': 'paid',
+                            'payment_id': str(payment.id), 'bulk': True})
+        except Exception as audit_error:
+            logger.warning(f"Failed to log bulk payment audit: {audit_error}")
+
+    # 3. Receipts only when ticked, after the payments are saved (a printer problem never undoes them)
+    if data.get('print_receipt') is True:
+        def _print_all(ids=[p.id for p in payments]):
+            for p in Payment.objects.filter(id__in=ids).select_related('order'):
+                try:
+                    auto_print_receipt(p)
+                except Exception as e:
+                    logger.warning(f"Bulk receipt print failed for Payment #{p.id}: {e}")
+        transaction.on_commit(_print_all)
+
+    return JsonResponse({'success': True, 'paid_count': len(payments), 'total': float(total),
+                         'payment_ids': [p.id for p in payments]})
+
+
 @login_required
 @require_http_methods(["POST"])
 @rate_limit_payment

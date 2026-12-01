@@ -3013,6 +3013,7 @@ def customer_care_payments(request):
     )
     tables = TableInfo.objects.filter(_tq_dash).distinct().order_by('tbl_no')
 
+    from cashier.mobile_money import NOT_PAYABLE_STATUSES as _NOT_PAYABLE
     # Attach latest_payment to each order using prefetch cache (avoids queryset[-1])
     orders_list = list(orders)
     for order in orders_list:
@@ -3022,6 +3023,8 @@ def customer_care_payments(request):
         order.paid_amount = sum((p.amount for p in payments if not p.is_voided), Decimal('0.00'))
         order.balance = (Decimal('0.00') if order.payment_status in ('paid', 'staff_meal')
                          else max(order.total_amount - order.paid_amount, Decimal('0.00')))
+        # Owner panel "Pay selected": only orders the bulk payment accepts (same rules)
+        order.bulk_payable = (order.balance > 0 and order.status not in _NOT_PAYABLE)
     
     # Get products for waste recording modal
     _pq_dash = (
@@ -3048,6 +3051,8 @@ def customer_care_payments(request):
         'base_template': 'admin_panel/base.html' if _management else 'cashier_base.html',
         # Owner panel: the receipt prints only when "Print receipt" is ticked (off by default)
         'receipt_optional': _management,
+        # Owner panel: tick several unpaid orders and pay them at once
+        'bulk_pay': _management and request.user.has_feature('process_payments'),
     }
 
     return render(request, 'orders/customer_care_payments.html', context)

@@ -152,6 +152,12 @@
                         <i class="bi bi-receipt"></i> {% translate "Orders" %} 
                         <span class="badge bg-primary">{{ orders|length }}</span>
                     </h5>
+                    {% if bulk_pay %}
+                    <button type="button" class="btn btn-success" id="bulkPayBtn" disabled onclick="openBulkPay()">
+                        <i class="bi bi-cash-stack"></i> {% translate "Pay selected" %}
+                        <span class="badge bg-light text-dark ms-1" id="bulkPayCount">0</span>
+                    </button>
+                    {% endif %}
                 </div>
                 <div class="card-body">
                     {% if orders %}
@@ -159,6 +165,7 @@
                             <table class="table table-hover">
                                 <thead class="table-light">
                                     <tr>
+                                        {% if bulk_pay %}<th style="width:36px"><input type="checkbox" class="form-check-input" id="bulkAll" aria-label="{% translate "Select all unpaid orders" %}"></th>{% endif %}
                                         <th>{% translate "SN" %}</th>
                                         <th>{% translate "Order #" %}</th>
                                         <th>{% translate "Table" %}</th>
@@ -173,6 +180,7 @@
                                 <tbody>
                                     {% for order in orders %}
                                     <tr class="{% if order.payment_status == 'unpaid' %}table-danger{% elif order.payment_status == 'partial' %}table-warning{% elif order.payment_status == 'paid' %}table-success{% endif %}">
+                                        {% if bulk_pay %}<td>{% if order.bulk_payable %}<input type="checkbox" class="form-check-input bulk-pick" value="{{ order.id }}" data-balance="{{ order.balance|stringformat:'s' }}" data-number="{{ order.order_number }}" aria-label="{% translate "Select" %} {{ order.order_number }}">{% endif %}</td>{% endif %}
                                         <td>{{ forloop.counter }}</td>
                                         <td>
                                             <strong>{{ order.order_number }}</strong>
@@ -294,6 +302,47 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate "Close" %}"></button>
             </div>
             <div class="modal-body" id="orderViewBody"></div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if bulk_pay %}
+<!-- Pay selected orders at once (owner panel) -->
+<div class="modal fade" id="bulkPayModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title"><i class="bi bi-cash-stack"></i> {% translate "Pay selected orders" %}</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{% translate "Close" %}"></button>
+            </div>
+            <div class="modal-body">
+                <div class="p-3 mb-3 rounded border border-success-subtle bg-success-subtle">
+                    <div class="d-flex justify-content-between"><span>{% translate "Orders" %}</span><strong id="bulkCount">0</strong></div>
+                    <div class="d-flex justify-content-between fs-5"><span>{% translate "Total to receive" %}</span><strong>{% currency_symbol %}<span id="bulkTotal">0.00</span></strong></div>
+                    <small class="text-muted" id="bulkNumbers"></small>
+                </div>
+                <div class="mb-3">
+                    <label for="bulkMethod" class="form-label">{% translate "Payment Method" %} *</label>
+                    <select class="form-select" id="bulkMethod">
+                        <option value="">{% translate "Select Payment Method" %}</option>
+                        <option value="cash">{% translate "Cash" %}</option>
+                        <option value="card">{% translate "Card" %}</option>
+                        <option value="mobile">{% translate "Mobile Payment" %}</option>
+                    </select>
+                    <div class="invalid-feedback">{% translate "Choose how the customer paid (Cash, Card or Mobile)" %}</div>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="bulkPrintReceipt">
+                    <label class="form-check-label" for="bulkPrintReceipt">{% translate "Print receipt" %}</label>
+                </div>
+                <div class="text-muted small mt-2">{% translate "Each order is paid in full and gets its own receipt. If one order cannot be paid, nothing is charged." %}</div>
+                <div class="text-danger small mt-2" id="bulkError" hidden></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="bi bi-x-circle"></i> {% translate "Cancel" %}</button>
+                <button type="button" class="btn btn-success" id="bulkSubmitBtn" onclick="submitBulkPay()"><i class="bi bi-check-circle"></i> {% translate "Pay selected" %}</button>
+            </div>
         </div>
     </div>
 </div>
@@ -438,6 +487,74 @@ let paymentModal;
 document.addEventListener('DOMContentLoaded', function() {
     paymentModal = new bootstrap.Modal(document.getElementById('paymentModal'));
 });
+
+// ---- Pay selected (owner panel): several orders, each paid in full, all or nothing ----
+function bulkPicked() { return Array.from(document.querySelectorAll('.bulk-pick:checked')); }
+function bulkRefresh() {
+    const btn = document.getElementById('bulkPayBtn');
+    if (!btn) return;
+    const picked = bulkPicked();
+    btn.disabled = picked.length === 0;
+    document.getElementById('bulkPayCount').textContent = picked.length;
+    const all = document.querySelectorAll('.bulk-pick');
+    const allBox = document.getElementById('bulkAll');
+    if (allBox) {
+        allBox.checked = all.length > 0 && picked.length === all.length;
+        allBox.indeterminate = picked.length > 0 && picked.length < all.length;
+    }
+}
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.bulk-pick').forEach((b) => b.addEventListener('change', bulkRefresh));
+    const allBox = document.getElementById('bulkAll');
+    if (allBox) allBox.addEventListener('change', function () {
+        document.querySelectorAll('.bulk-pick').forEach((b) => { b.checked = allBox.checked; });
+        bulkRefresh();
+    });
+    const m = document.getElementById('bulkMethod');
+    if (m) m.addEventListener('change', () => m.classList.remove('is-invalid'));
+});
+function openBulkPay() {
+    const picked = bulkPicked();
+    if (!picked.length) return;
+    // whole cents, so the total is exact
+    const cents = picked.reduce((sum, b) => sum + Math.round(parseFloat(b.dataset.balance) * 100), 0);
+    document.getElementById('bulkCount').textContent = picked.length;
+    document.getElementById('bulkTotal').textContent = (cents / 100).toFixed(2);
+    document.getElementById('bulkNumbers').textContent = picked.map((b) => b.dataset.number).join(', ');
+    const method = document.getElementById('bulkMethod');
+    method.value = '';
+    method.classList.remove('is-invalid');
+    document.getElementById('bulkPrintReceipt').checked = false;
+    document.getElementById('bulkError').hidden = true;
+    document.getElementById('bulkSubmitBtn').disabled = false;
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('bulkPayModal')).show();
+}
+function submitBulkPay() {
+    const method = document.getElementById('bulkMethod');
+    if (!method.value) { method.classList.add('is-invalid'); method.focus(); return; }
+    const btn = document.getElementById('bulkSubmitBtn');
+    if (btn.disabled) return;                       // already sending: never pay twice
+    btn.disabled = true;
+    const err = document.getElementById('bulkError');
+    err.hidden = true;
+    fetch('/cashier/process-bulk-payment/', {
+        method: 'POST',
+        headers: { 'X-CSRFToken': '{{ csrf_token }}', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            order_ids: bulkPicked().map((b) => parseInt(b.value, 10)),
+            payment_method: method.value,
+            print_receipt: document.getElementById('bulkPrintReceipt').checked,
+        }),
+    })
+    .then((r) => r.json().catch(() => ({ error: CCP_T.paidFail })))
+    .then((d) => {
+        if (d.success) { window.location.reload(); return; }
+        err.textContent = d.error || CCP_T.paidFail;  // textContent: never HTML
+        err.hidden = false;
+        btn.disabled = false;
+    })
+    .catch(() => { err.textContent = CCP_T.conn; err.hidden = false; btn.disabled = false; });
+}
 
 function processPayment(orderId, orderNumber, balance) {
     document.getElementById('orderId').value = orderId;
