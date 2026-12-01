@@ -3773,12 +3773,21 @@ def view_order(request, order_id):
         else:
             order = get_object_or_404(order_qs, id=order_id)
         order_items = order.order_items.all()
-        
+        # Who received each payment (voided ones are shown struck through)
+        payments = list(order.payments.select_related('processed_by').order_by('created_at'))
+        paid = sum((p.amount for p in payments if not p.is_voided), Decimal('0.00'))
+        staff_meal = getattr(order, 'staff_meal', None) if order.payment_status == 'staff_meal' else None
+
         context = {
             'order': order,
             'order_items': order_items,
+            'payments': payments,
+            'paid_amount': paid,
+            'balance': (Decimal('0.00') if order.payment_status in ('paid', 'staff_meal')
+                        else max(order.total_amount - paid, Decimal('0.00'))),
+            'staff_meal': staff_meal,
         }
-        
+
         html = render_to_string('admin_panel/order_details.html', context, request=request)
         return JsonResponse({'success': True, 'html': html})
         

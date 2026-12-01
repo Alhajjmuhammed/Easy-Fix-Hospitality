@@ -767,3 +767,18 @@ msgstr "Pokea malipo ya oda za mgahawa"
 
 msgid "Print receipt"
 msgstr "Chapisha risiti"
+
+msgid "(ordered by the customer)"
+msgstr "(imeagizwa na mteja)"
+
+msgid "Taken by:"
+msgstr "Imechukuliwa na:"
+
+msgid "Staff meal for:"
+msgstr "Chakula cha mfanyakazi:"
+
+msgid "Received by"
+msgstr "Imepokelewa na"
+
+msgid "Voided"
+msgstr "Imebatilishwa"

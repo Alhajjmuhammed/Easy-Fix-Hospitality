@@ -318,3 +318,34 @@ class OwnerPaymentsOptionsTests(Base):
     def test_new_restaurants_managers_have_it_by_default(self):
         self.assertIn('owner_payments', DEFAULT_ROLE_FEATURES['manager'])
         self.assertEqual(self.web(self.MGR).get(PAY_PAGE).status_code, 200)
+
+    # ---- order details: who took it, who was paid
+    def test_order_window_shows_who_took_it_and_who_was_paid(self):
+        o = self.order(self.C)                                                    # cashier "Cash"
+        self.pay(self.MGR, o, print_receipt=False)                                # manager "Mgr" receives it
+        for u in (self.M, self.MGR):
+            r = self.web(u).get(f'/admin-panel/orders/view/{o.id}/')
+            html = r.json()['html']
+            self.assertIn('Taken by:', html)
+            self.assertIn('Cash', html); self.assertIn('(Cashier)', html)         # who took the order
+            self.assertIn('Received by', html); self.assertIn('Mgr', html)       # who received the money
+            self.assertIn('(Manager)', html)
+            self.assertNotIn('Customer:', html)                                   # a cashier is not "the customer"
+
+    def test_order_window_customer_order(self):
+        r = self.api(self.cust).post('/api/v1/orders/', {
+            'items': [{'product_id': self.food.id, 'quantity': 1, 'price': 1000}], 'order_type': 'dine-in',
+            'table_id': self.T.id, 'restaurant_id': self.R.id}, format='json', HTTP_X_RESTAURANT_ID=str(self.R.id))
+        o = Order.objects.get(pk=r.json()['order']['id'])
+        html = self.web(self.M).get(f'/admin-panel/orders/view/{o.id}/').json()['html']
+        self.assertIn('Customer:', html)
+        self.assertIn('(ordered by the customer)', html)
+
+    def test_view_button_opens_owner_window_in_panel(self):
+        o = self.order(self.C)
+        html = self.web(self.M).get(PAY_PAGE).content.decode()
+        self.assertIn(f'onclick="viewOrder({o.id})"', html)
+        self.assertNotIn(f'href="/orders/order/{o.id}/"', html)                  # not the customer page
+        self.assertIn('id="orderViewModal"', html)
+        cc = self.web(self.CC).get(PAY_PAGE).content.decode()                     # customer care: unchanged
+        self.assertNotIn('viewOrder(', cc.split('function viewOrder')[0])
