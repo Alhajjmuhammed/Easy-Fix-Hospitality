@@ -110,7 +110,19 @@ export const useAuthStore = create((set, get) => ({
   login: async (username, password) => {
     set({ isLoading: true, error: null });
     try {
-      const res = await apiLogin(username, password);
+      // The route from some networks to the server drops a connection now and then (it never
+      // reached the server; the next try goes straight through). Retry only when there was
+      // no answer at all: a wrong password or a blocked account answers, and is shown at once.
+      let res;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          res = await apiLogin(username, password);
+          break;
+        } catch (e) {
+          if (e?.response || attempt >= 3) throw e;
+          await new Promise((r) => setTimeout(r, 1000 * attempt));
+        }
+      }
       const { token, user } = res.data;
       const restaurantId = res.data.restaurant_id ? Number(res.data.restaurant_id) : null;
 
