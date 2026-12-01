@@ -909,9 +909,12 @@
             return new bootstrap.Tooltip(tooltipTriggerEl);
         });
 
-        // Auto-hide only success and info alerts after 5 seconds (errors/warnings stay visible)
+        // Auto-hide only success and info MESSAGES after 5 seconds (errors/warnings stay visible).
+        // Only boxes with a close button: help boxes and boxes inside windows (e.g. the Pay
+        // window's "Order #") are part of the page; closing them removed them for good, and the
+        // Pay button then failed ("Cannot set properties of null").
         setTimeout(function() {
-            var alerts = document.querySelectorAll('.alert-success, .alert-info');
+            var alerts = document.querySelectorAll('.alert-dismissible.alert-success, .alert-dismissible.alert-info');
             alerts.forEach(function(alert) {
                 var bsAlert = bootstrap.Alert.getOrCreateInstance(alert);
                 if (bsAlert) bsAlert.close();

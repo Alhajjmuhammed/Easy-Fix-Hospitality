@@ -356,3 +356,13 @@ class OwnerPaymentsOptionsTests(Base):
             self.assertIn('Choose how the customer paid', html)                   # lasting message, not a bubble
             self.assertIn('id="submitPaymentBtn"', html)
             self.assertIn('if (sendBtn.disabled) return;', html)                  # one payment per click
+
+    def test_page_scripts_cannot_remove_the_pay_window_box(self):
+        """The owner panel closes success/info alerts after 5 s; the Pay window's "Order #" box
+        must not be one (it was, so Pay failed with "Cannot set properties of null")."""
+        import re
+        html = self.web(self.M).get(PAY_PAGE).content.decode()
+        box = html[:html.index('id="modalOrderNumber"')].rsplit('<div', 1)[1]
+        self.assertNotIn('alert', box)
+        self.assertIn("querySelectorAll('.alert-dismissible.alert-success, .alert-dismissible.alert-info')", html)
+        self.assertIsNone(re.search(r"querySelectorAll\('\.alert-success, \.alert-info'\)", html))

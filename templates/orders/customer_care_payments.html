@@ -309,7 +309,8 @@
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <div class="alert alert-info">
+                {# Not a Bootstrap "alert": page scripts close/remove alerts, and this box must stay #}
+                <div class="p-3 mb-3 rounded border border-info-subtle bg-info-subtle">
                     <strong>{% translate "Order #:" %}</strong> <span id="modalOrderNumber"></span>
                 </div>
                 <form id="paymentForm">
