@@ -105,8 +105,10 @@ def cancel_open_orders(request):
         return JsonResponse({'success': False, 'message': "You don't have permission to cancel orders."}, status=403)
     try:
         data = json.loads(request.body or b'{}')
+        if not isinstance(data, dict):
+            raise ValueError('not an object')
         ids = sorted({int(i) for i in (data.get('order_ids') or [])})
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, AttributeError):
         return JsonResponse({'success': False, 'message': 'Invalid request'}, status=400)
     reason = str(data.get('reason') or '').strip()
     if not ids:

@@ -269,6 +269,14 @@ $(document).ready(function() {
 <div class="container">
     <div class="row">
         <div class="col-12">
+            {% if can_print_day_summary %}
+            <!-- Narrow screens: the header below is hidden, so the button is shown here -->
+            <div class="d-md-none mb-3">
+                <button type="button" class="btn btn-dark btn-sm w-100" onclick="printDaySummary(this)">
+                    <i class="fas fa-print"></i> {% translate "Print Day Summary" %}
+                </button>
+            </div>
+            {% endif %}
             <!-- Desktop Header - Only visible on larger screens -->
             <div class="d-none d-md-flex justify-content-between align-items-center mb-4 desktop-header">
                 <h2 class="mb-0">
@@ -282,7 +290,7 @@ $(document).ready(function() {
                 </h2>
                 <div class="d-flex gap-2">
                     {% if can_print_day_summary %}
-                    <button type="button" class="btn btn-dark btn-sm" id="daySummaryBtn" onclick="printDaySummary()">
+                    <button type="button" class="btn btn-dark btn-sm" id="daySummaryBtn" onclick="printDaySummary(this)">
                         <i class="fas fa-print"></i> {% translate "Print Day Summary" %}
                     </button>
                     {% endif %}

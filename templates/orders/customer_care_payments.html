@@ -62,7 +62,7 @@
             {# Inside the owner panel: its header already says "Payments" and the menu replaces "Back to Dashboard" #}
             <div class="d-flex justify-content-end gap-2">
                 {% if can_print_day_summary %}
-                <button type="button" class="btn btn-dark" id="daySummaryBtn" onclick="printDaySummary()">
+                <button type="button" class="btn btn-dark" id="daySummaryBtn" onclick="printDaySummary(this)">
                     <i class="bi bi-printer"></i> {% translate "Print Day Summary" %}
                 </button>
                 {% endif %}
@@ -92,7 +92,7 @@
                     </a>
                     {% endif %}
                     {% if can_print_day_summary %}
-                    <button type="button" class="btn btn-dark" id="daySummaryBtn" onclick="printDaySummary()">
+                    <button type="button" class="btn btn-dark" id="daySummaryBtn" onclick="printDaySummary(this)">
                         <i class="bi bi-printer"></i> {% translate "Print Day Summary" %}
                     </button>
                     {% endif %}

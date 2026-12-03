@@ -186,6 +186,11 @@ class OpenOrdersPageTests(Base):
         for o in (part, today, foreign):
             o.refresh_from_db(); self.assertNotEqual(o.status, 'cancelled')
 
+    def test_bad_body_is_refused_not_a_crash(self):
+        for body in ('[1]', '5', '"x"', 'null'):
+            r = web(self.M).post('/admin-panel/orders/open/cancel/', body, content_type='application/json')
+            self.assertEqual(r.status_code, 400, body)
+
     def test_reason_and_permission_required(self):
         o = self.order(3)
         r = web(self.M).post('/admin-panel/orders/open/cancel/', json.dumps({'order_ids': [o.id], 'reason': ' '}),

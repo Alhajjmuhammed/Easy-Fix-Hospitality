@@ -173,7 +173,9 @@ class WebDaySummaryTests(DaySummaryTests):
         self.assertNotIn('id="daySummaryBtn"', self.web(self.CC).get('/orders/customer-care/payments/').content.decode())
         self.allow_summary('cashier')
         self.allow_summary('customer_care')
-        self.assertIn('id="daySummaryBtn"', self.web(self.C).get('/cashier/').content.decode())
+        cashier_page = self.web(self.C).get('/cashier/').content.decode()
+        self.assertIn('id="daySummaryBtn"', cashier_page)
+        self.assertEqual(cashier_page.count('onclick="printDaySummary(this)"'), 2)           # wide and narrow screens
         self.assertIn('id="daySummaryBtn"', self.web(self.CC).get('/orders/customer-care/payments/').content.decode())
 
     def test_print_view(self):
