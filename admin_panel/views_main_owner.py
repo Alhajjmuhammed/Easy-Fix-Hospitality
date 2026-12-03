@@ -369,7 +369,8 @@ def branch_detail(request, restaurant_id):
     products = Product.objects.filter(_products_q)
     
     # Recent orders
-    recent_orders = orders.prefetch_related('order_items').order_by('-created_at')[:10]
+    _rs, _re = _today_range_local()                      # "recent orders": today only
+    recent_orders = orders.filter(created_at__gte=_rs, created_at__lt=_re).prefetch_related('order_items').order_by('-created_at')[:10]
     
     context = {
         'restaurant': restaurant,
@@ -389,3 +390,11 @@ def branch_detail(request, restaurant_id):
     }
     
     return render(request, 'admin_panel/branch_detail.html', context)
+
+
+def _today_range_local():
+    """[start, end) of today, local time: "recent orders" lists show today's orders only."""
+    from datetime import datetime as _dt, time as _t, timedelta as _td
+    from django.utils import timezone as _tz
+    day = _tz.localtime(_tz.now()).date()
+    return (_tz.make_aware(_dt.combine(day, _t.min)), _tz.make_aware(_dt.combine(day + _td(days=1), _t.min)))

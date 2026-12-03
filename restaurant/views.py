@@ -505,6 +505,7 @@ def owner_dashboard(request):
                 Q(table_info__restaurant__branch_owner=owner_filter) |
                 (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner=owner_filter) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner=owner_filter)) |
                 (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner__in=managed_owner_ids(owner_filter)) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner__in=managed_owner_ids(owner_filter)))
+            ).filter(created_at__gte=_today_range_local()[0], created_at__lt=_today_range_local()[1]  # today only
             ).distinct().select_related('table_info', 'ordered_by').order_by('-created_at')[:5]
         else:
             # Administrator sees all data
@@ -512,7 +513,8 @@ def owner_dashboard(request):
             total_orders = Order.objects.count()
             pending_orders = Order.objects.filter(status='pending').count()
             total_staff = User.objects.exclude(role__name='customer').count()
-            recent_orders = Order.objects.select_related('table_info', 'ordered_by').order_by('-created_at')[:5]
+            recent_orders = Order.objects.filter(created_at__gte=_today_range_local()[0], created_at__lt=_today_range_local()[1]
+                                                 ).select_related('table_info', 'ordered_by').order_by('-created_at')[:5]
     except Exception:
         # Fallback - no data if user not properly associated
         total_products = total_orders = pending_orders = total_staff = 0
@@ -2047,3 +2049,9 @@ def export_events_pdf(request):
     return response
 
 
+def _today_range_local():
+    """[start, end) of today, local time: "recent orders" lists show today's orders only."""
+    from datetime import datetime as _dt, time as _t, timedelta as _td
+    from django.utils import timezone as _tz
+    day = _tz.localtime(_tz.now()).date()
+    return (_tz.make_aware(_dt.combine(day, _t.min)), _tz.make_aware(_dt.combine(day + _td(days=1), _t.min)))

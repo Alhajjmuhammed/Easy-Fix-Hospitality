@@ -384,3 +384,41 @@ class CustomerCareRecentOrdersTests(Base):
         self.assertNotIn('CC-OLD-1', html)
         Order.objects.filter(pk=new.pk).update(created_at=timezone.now() - timedelta(days=1))
         self.assertIn('No orders today', c.get('/orders/customer-care/').content.decode())
+
+
+class RecentOrdersTodayOnlyTests(Base):
+    """Every "recent orders" list shows today's orders only (customer care dashboard has its own test)."""
+
+    def make(self, num, days_ago, who=None):
+        from datetime import timedelta
+        from django.utils import timezone
+        o = Order.objects.create(order_number=num, table_info=self.T, ordered_by=who or self.C, status='pending',
+                                 total_amount=D('1000.00'))
+        if days_ago:
+            Order.objects.filter(pk=o.pk).update(created_at=timezone.now() - timedelta(days=days_ago))
+        return o
+
+    def page(self, user, url):
+        c = Client(); c.force_login(user)
+        r = c.get(url)
+        self.assertEqual(r.status_code, 200, (url, r.status_code))
+        return r.content.decode()
+
+    def test_owner_home_dashboard(self):
+        self.make('RT-OLD-1', 2); self.make('RT-NEW-1', 0)
+        html = self.page(self.M, '/restaurant/owner-dashboard/')
+        self.assertIn('RT-NEW-1', html)
+        self.assertNotIn('RT-OLD-1', html)
+
+    def test_branch_page(self):
+        old = self.make('RT-OLD-2', 3); new = self.make('RT-NEW-2', 0)
+        html = self.page(self.M, f'/admin-panel/branch/{self.R.id}/detail/')
+        self.assertIn(f'#{new.id:05d}', html)                    # the branch page shows the order id
+        self.assertNotIn(f'#{old.id:05d}', html)
+
+    def test_customer_care_profile(self):
+        self.make('RT-OLD-3', 1, who=self.CC); self.make('RT-NEW-3', 0, who=self.CC)
+        old = Order.objects.get(order_number='RT-OLD-3'); new = Order.objects.get(order_number='RT-NEW-3')
+        html = self.page(self.CC, '/accounts/profile/')
+        self.assertIn(f'Order #{new.id}', html)
+        self.assertNotIn(f'Order #{old.id}', html)

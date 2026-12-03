@@ -892,3 +892,6 @@ msgstr "Muhtasari wa siku"
 
 msgid "Day summary sent to the receipt printer."
 msgstr "Muhtasari wa siku umetumwa kwenye printa ya risiti."
+
+msgid "No orders today for this branch"
+msgstr "Hakuna oda leo kwa tawi hili"

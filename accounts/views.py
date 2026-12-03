@@ -295,7 +295,9 @@ def profile_view(request):
     recent_orders = []
     if user.is_customer_care():
         from orders.models import Order
-        recent_orders = Order.objects.filter(ordered_by=user).order_by('-created_at')[:5]
+        from django.utils import timezone as _tz
+        _start = _tz.localtime(_tz.now()).replace(hour=0, minute=0, second=0, microsecond=0)
+        recent_orders = Order.objects.filter(ordered_by=user, created_at__gte=_start).order_by('-created_at')[:5]   # today only
     
     # Get staff management data for owner/admin/manager
     # Security: always scope to the owner's restaurant, never return all-system staff
