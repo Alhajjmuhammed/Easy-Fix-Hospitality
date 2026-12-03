@@ -12,7 +12,7 @@ from django.http import JsonResponse
 from decimal import Decimal
 import json
 import logging
-from .forms import UserRegistrationForm, UserLoginForm, OwnerRegistrationForm, CustomerRegistrationForm
+from .forms import UserRegistrationForm, UserLoginForm, CustomerRegistrationForm
 from .models import Role, User
 
 logger = logging.getLogger(__name__)
@@ -256,35 +256,15 @@ def register_view(request):
     return render(request, 'accounts/register.html', {'form': form})
 
 
-@rate_limit_registration
 def register_owner_view(request):
-    """Separate registration for restaurant owners"""
-    # Redirect already authenticated users
+    """
+    Owner sign-up is closed (Dec 2026, owner's decision): new restaurants are created by the
+    system admin only. The page explains how to get one; nothing is ever saved here.
+    """
     if request.user.is_authenticated:
         messages.info(request, 'You are already logged in.')
         return redirect('restaurant:home')
-        
-    if request.method == 'POST':
-        form = OwnerRegistrationForm(request.POST)
-        if form.is_valid():
-            user = form.save(commit=False)
-            user.set_password(form.cleaned_data['password'])
-            
-            # Set role as owner
-            owner_role, created = Role.objects.get_or_create(
-                name='owner',
-                defaults={'description': 'Restaurant Owner'}
-            )
-            user.role = owner_role
-            user.owner = None  # Owners don't have an owner
-            user.save()
-            
-            messages.success(request, f'Owner registration successful for {user.restaurant_name}! You can now log in.')
-            return redirect('accounts:login')
-    else:
-        form = OwnerRegistrationForm()
-    
-    return render(request, 'accounts/register_owner.html', {'form': form})
+    return render(request, 'accounts/registration_closed.html')
 
 @login_required
 def profile_view(request):

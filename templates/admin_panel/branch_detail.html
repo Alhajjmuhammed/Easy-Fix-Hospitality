@@ -641,12 +641,16 @@ $(document).ready(function() {
 });
 
 function viewOrderDetails(orderId) {
-    // Load order details via AJAX
-    $.get(`/admin-panel/orders/${orderId}/details/`, function(data) {
-        $('#orderDetailsContent').html(data);
-        $('#orderDetailsModal').modal('show');
-    }).fail(function() {
-        alert("{{ t_err_order_details|escapejs }}");
+    // The order page returns {success, html}
+    $.get(`/admin-panel/orders/view/${orderId}/`, function(data) {
+        if (data && data.success) {
+            $('#orderDetailsContent').html(data.html);
+            $('#orderDetailsModal').modal('show');
+        } else {
+            alert((data && data.message) || "{{ t_err_order_details|escapejs }}");
+        }
+    }).fail(function(xhr) {
+        alert((xhr.responseJSON && xhr.responseJSON.message) || "{{ t_err_order_details|escapejs }}");
     });
 }
 </script>

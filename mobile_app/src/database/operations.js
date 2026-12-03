@@ -1059,7 +1059,7 @@ export const clearAllUserData = async () => {
   const db = await getDb();
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      "DELETE FROM sync_meta WHERE key IN ('menu_json', 'menu_last_synced', 'tables_last_synced', 'last_sync', 'cashier_report_cache', 'cashier_report_cache_ts', 'cashier_report_cache_period', 'cc_report_cache', 'cc_report_cache_ts')"
+      "DELETE FROM sync_meta WHERE key IN ('menu_json', 'menu_last_synced', 'tables_last_synced', 'last_sync', 'cashier_report_cache', 'cashier_report_cache_ts', 'cashier_report_cache_period', 'cc_report_cache', 'cc_report_cache_ts', 'cc_report_cache_period', 'cc_bill_requests_cache')"
     );
     await db.runAsync('DELETE FROM categories');
     await db.runAsync('DELETE FROM products');

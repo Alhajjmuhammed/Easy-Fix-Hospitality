@@ -1,0 +1,15 @@
+{% load i18n %}{% if subscription_notice %}{% with n=subscription_notice %}
+<div class="alert alert-{{ n.level }} d-flex align-items-start gap-2 mb-3" role="alert">
+    <i class="fas fa-{% if n.level == 'danger' %}exclamation-triangle{% else %}hourglass-half{% endif %} mt-1"></i>
+    <div>
+        {% if n.level == 'danger' %}
+        <strong>{% translate "Your Easy Fix subscription has ended." %}</strong>
+        {% blocktranslate with day=n.end_date|date:"d M Y" block=n.block_date|date:"d M Y" %}It ended on {{ day }}. The system will stop working on {{ block }} unless it is renewed.{% endblocktranslate %}
+        {% else %}
+        <strong>{% translate "Your Easy Fix subscription ends soon." %}</strong>
+        {% if n.days_left == 0 %}{% translate "It ends today." %}{% else %}{% blocktranslate with day=n.end_date|date:"d M Y" count days=n.days_left %}It ends on {{ day }} ({{ days }} day left).{% plural %}It ends on {{ day }} ({{ days }} days left).{% endblocktranslate %}{% endif %}
+        {% endif %}
+        {% if user.is_owner or user.is_main_owner %}{% translate "Please contact Easy Fix to pay and renew." %} <a href="{% url 'admin_panel:my_subscription' %}" class="alert-link">{% translate "See subscription" %}</a>{% else %}{% translate "Please tell the restaurant owner." %}{% endif %}
+    </div>
+</div>
+{% endwith %}{% endif %}

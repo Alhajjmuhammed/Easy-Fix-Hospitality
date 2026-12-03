@@ -46,4 +46,9 @@ export default {
   'This branch has been switched off. Please contact the restaurant owner.': 'Tawi hili limezimwa. Tafadhali wasiliana na mmiliki wa mgahawa.',
   'Invalid username or password.': 'Jina la mtumiaji au nenosiri si sahihi.',
   'This account is inactive.': 'Akaunti hii haifanyi kazi.',
+  // app update check (1.3.3)
+  'Update available': 'Toleo jipya lipo',
+  'Version {latest} of the app is ready (you have {current}). Download and install it now?': 'Toleo {latest} la programu liko tayari (wewe una {current}). Lipakue na ulisakinishe sasa?',
+  'Later': 'Baadaye',
+  'Download': 'Pakua',
 };

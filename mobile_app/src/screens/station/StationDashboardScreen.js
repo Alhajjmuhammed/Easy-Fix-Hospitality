@@ -315,18 +315,26 @@ export default function StationDashboardScreen() {
       try {
         await apiUpdateOrderStatus(orderId, newStatus);
         if (mountedRef.current) {
-          setSnack(`Order marked as ${newStatus}`);
+          const label = { preparing: 'Preparing', ready: 'Ready', served: 'Served' }[newStatus] || newStatus;
+          setSnack(t('Order marked as {status}', { status: t(label) }));
           applyLocalUpdate();
         }
       } catch (err) {
         if (!mountedRef.current) return;
         const isNetworkError = !err.response;
         if (isNetworkError) {
-          // Network failure — optimistic update + SQLite writes; synced on reconnect
-          applyLocalUpdate();
-          try { await updateCachedOrderStatus(orderId, newStatus); } catch { /* best-effort */ }
-          try { await saveOfflineStatusChange(orderId, newStatus); } catch { /* best-effort */ }
-          setSnack('Saved locally — will sync when back online.');
+          // Network failure — queue the change on the phone; synced on reconnect. Only say
+          // "saved" when it really was queued (a failed write used to look saved and was lost).
+          let queued = false;
+          try { await saveOfflineStatusChange(orderId, newStatus); queued = true; } catch { /* reported below */ }
+          if (!mountedRef.current) return;
+          if (queued) {
+            applyLocalUpdate();
+            try { await updateCachedOrderStatus(orderId, newStatus); } catch { /* display cache only */ }
+            setSnack('Saved locally — will sync when back online.');
+          } else {
+            setSnack('Not saved: no internet and the phone could not keep it. Please try again.');
+          }
         } else {
           setSnack(err?.response?.data?.error || 'Failed to update status');
         }
@@ -334,7 +342,7 @@ export default function StationDashboardScreen() {
     } finally {
       if (mountedRef.current) setUpdatingId(null);
     }
-  }, [stationName]);
+  }, [stationName, t]);
 
   const handleMarkPreparing = useCallback((id) => updateStatus(id, 'preparing'), [updateStatus]);
 

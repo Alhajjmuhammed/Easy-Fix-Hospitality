@@ -153,8 +153,25 @@ def logout(request):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated, IsSubscriptionActive])
 def me(request):
-    """Return the current user's profile."""
-    return Response(UserSerializer(request.user, context={'request': request}).data)
+    """Return the current user's profile (plus, for owners and managers, when the subscription ends)."""
+    data = UserSerializer(request.user, context={'request': request}).data
+    try:
+        from accounts.billing import NOTICE_ROLES, notice_for, paying_owner
+        from accounts.models import RestaurantSubscription
+        role = getattr(getattr(request.user, 'role', None), 'name', None)
+        owner = paying_owner(request.user) if role in NOTICE_ROLES else None
+        sub = RestaurantSubscription.objects.filter(restaurant_owner=owner).first() if owner else None
+        if sub is not None:
+            notice = notice_for(sub)
+            data['subscription'] = {
+                'end_date': sub.subscription_end_date.isoformat(),
+                'plan': sub.subscription_plan,
+                'warning': notice['level'] if notice else None,
+                'days_left': notice['days_left'] if notice else None,
+            }
+    except Exception:
+        logger.warning('Subscription info failed for user %s', request.user.pk, exc_info=True)
+    return Response(data)
 
 
 @api_view(['POST'])

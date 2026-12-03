@@ -15,6 +15,7 @@ import {
 } from 'react-native-paper';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import NetInfo from '@react-native-community/netinfo';
+import { isOnlineState } from '../../utils/network';
 import { apiOrders, apiCancelOrder } from '../../api/orders';
 import { getOrders, cacheOrders } from '../../database/operations';
 import { useCartStore } from '../../store/useCartStore';
@@ -64,7 +65,7 @@ export default function MyOrdersScreen() {
     try {
       const net = await NetInfo.fetch();
       if (!mountedRef.current) return;
-      if (net.isConnected) {
+      if (isOnlineState(net)) {
         const data = await apiOrders();
         const fetched = Array.isArray(data) ? data : data.results || [];
         if (!mountedRef.current) return;
@@ -160,7 +161,7 @@ export default function MyOrdersScreen() {
     if (!cancelTarget) return;
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!net.isConnected) { setSnack(t('No internet – connect to cancel an order')); return; }
+    if (!isOnlineState(net)) { setSnack(t('No internet – connect to cancel an order')); return; }
     setCancelling(true);
     try {
       const reason = cancelReason.trim() || 'Changed mind / No longer needed';

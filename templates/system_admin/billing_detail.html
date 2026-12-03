@@ -1,0 +1,111 @@
+{% extends 'system_admin/base.html' %}
+
+{% block title %}Billing: {{ name }} - System Administration{% endblock %}
+{% block page_title %}Billing: {{ name }}{% endblock %}
+{% block page_subtitle %}Subscription, payments and invoices{% endblock %}
+
+{% block content %}
+<a href="{% url 'system_admin:billing_list' %}" class="btn btn-sm btn-outline-secondary mb-3"><i class="fas fa-arrow-left me-1"></i>All subscriptions</a>
+
+{% if not sub %}
+<div class="alert alert-warning">This restaurant has no subscription yet. Use "Extend subscription" on the Restaurants page to start one.</div>
+{% else %}
+<div class="row">
+    <div class="col-lg-5 mb-4">
+        <div class="card h-100">
+            <div class="card-header"><h5 class="mb-0"><i class="fas fa-id-card me-2"></i>Subscription</h5></div>
+            <div class="card-body">
+                <table class="table table-sm mb-0">
+                    <tr><th>Owner</th><td>{{ owner.get_full_name|default:owner.username }} ({{ owner.username }})</td></tr>
+                    <tr><th>Plan</th><td>{{ sub.get_subscription_plan_display }}</td></tr>
+                    <tr><th>Status</th><td>{% if sub.is_blocked_by_admin %}<span class="badge bg-dark">Blocked</span> {{ sub.block_reason }}{% else %}{{ sub.get_subscription_status_display }}{% endif %}</td></tr>
+                    <tr><th>Started</th><td>{{ sub.subscription_start_date|date:"d M Y" }}</td></tr>
+                    <tr><th>Ends</th><td><strong>{{ sub.subscription_end_date|date:"d M Y" }}</strong>
+                        {% if days_left >= 0 %}<small class="text-muted">({{ days_left }} day{{ days_left|pluralize }} left)</small>{% else %}<span class="badge bg-danger">ended</span>{% endif %}</td></tr>
+                    <tr><th>Grace days</th><td>{{ sub.grace_period_days }}</td></tr>
+                    <tr><th>Fee / month</th><td>{{ sub.monthly_fee }}</td></tr>
+                    <tr><th>Last payment</th><td>{{ sub.last_payment_date|date:"d M Y"|default:"None" }}</td></tr>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-7 mb-4">
+        <div class="card h-100">
+            <div class="card-header"><h5 class="mb-0"><i class="fas fa-money-bill-wave me-2"></i>Record a payment</h5></div>
+            <div class="card-body">
+                {% if can_edit %}
+                <form method="post" id="paymentForm">
+                    {% csrf_token %}
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <label class="form-label">Amount received</label>
+                            <input type="number" name="amount" step="0.01" min="0.01" class="form-control" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">Currency</label>
+                            <input type="text" name="currency" maxlength="3" class="form-control text-uppercase" value="{{ owner.currency_code|default:'USD' }}" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">Months paid for</label>
+                            <input type="number" name="months" min="1" max="36" value="1" class="form-control" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">Date received</label>
+                            <input type="date" name="paid_on" value="{{ today|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" class="form-control" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">Paid by</label>
+                            <select name="method" class="form-select">{% for v, l in methods %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">Plan</label>
+                            <select name="plan" class="form-select">{% for v, l in plans %}<option value="{{ v }}" {% if v == default_plan %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Reference <small class="text-muted">(receipt, transaction or bank reference)</small></label>
+                            <input type="text" name="reference" maxlength="100" class="form-control">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Notes</label>
+                            <textarea name="notes" rows="2" class="form-control"></textarea>
+                        </div>
+                    </div>
+                    <p class="text-muted small mt-3 mb-2">The end date moves forward by the months paid for, from {{ sub.subscription_end_date|date:"d M Y" }} (or from today if it has already ended). An expired restaurant is switched back on. A restaurant you blocked stays blocked.</p>
+                    <button type="submit" class="btn btn-success" onclick="return confirm('Record this payment and move the end date forward?')"><i class="fas fa-check me-1"></i>Record payment</button>
+                </form>
+                {% else %}
+                <p class="text-muted mb-0">You can view billing but not record payments.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0"><i class="fas fa-receipt me-2"></i>Payments and invoices</h5></div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <thead><tr><th>Invoice</th><th>Date</th><th>Amount</th><th>Paid by</th><th>Months</th><th>Covers</th><th>Recorded by</th><th></th></tr></thead>
+                <tbody>
+                {% for p in payments %}
+                <tr>
+                    <td>{{ p.invoice_number }}</td>
+                    <td>{{ p.paid_on|date:"d M Y" }}</td>
+                    <td>{{ p.currency }} {{ p.amount }}</td>
+                    <td>{{ p.get_method_display }}{% if p.reference %}<br><small class="text-muted">{{ p.reference }}</small>{% endif %}</td>
+                    <td>{{ p.months }}</td>
+                    <td>{{ p.period_start|date:"d M Y" }} &ndash; {{ p.period_end|date:"d M Y" }}</td>
+                    <td>{{ p.recorded_by.get_full_name|default:p.recorded_by.username|default:"-" }}</td>
+                    <td class="text-end"><a href="{% url 'system_admin:billing_invoice' p.id %}" target="_blank" class="btn btn-sm btn-outline-secondary"><i class="fas fa-print me-1"></i>Invoice</a></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="8" class="text-center text-muted py-4">No payments recorded yet.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

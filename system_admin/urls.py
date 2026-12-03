@@ -2,6 +2,7 @@ from django.urls import path
 from . import views
 from . import views_permissions
 from . import views_staff
+from . import views_account
 
 app_name = 'system_admin'
 
@@ -9,7 +10,12 @@ urlpatterns = [
     # Overview
     path('', views.system_dashboard, name='dashboard'),
     path('statistics/', views.statistics, name='statistics'),
-    
+    path('billing/', views_account.billing_list, name='billing_list'),
+    path('billing/<int:owner_id>/', views_account.billing_detail, name='billing_detail'),
+    path('billing/invoice/<int:payment_id>/', views_account.billing_invoice, name='billing_invoice'),
+    path('my-profile/', views_account.my_profile, name='my_profile'),
+    path('audit-log/', views_account.audit_log, name='audit_log'),
+
     # Management
     path('users/', views.manage_all_users, name='manage_users'),
     path('categories/', views.manage_categories, name='manage_categories'),

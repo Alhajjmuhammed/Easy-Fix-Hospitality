@@ -1,0 +1,122 @@
+# Dec 2026: subscription warning and billing, track order, branch chart, product limits,
+# plan changes by Easy Fix only, owner sign-up closed.
+
+msgid "Subscription"
+msgstr "Usajili"
+
+msgid "Your Easy Fix plan, payments and invoices"
+msgstr "Mpango wako wa Easy Fix, malipo na ankara"
+
+msgid "No subscription details yet. Please contact Easy Fix."
+msgstr "Bado hakuna taarifa za usajili. Tafadhali wasiliana na Easy Fix."
+
+msgid "Your plan"
+msgstr "Mpango wako"
+
+msgid "Plan"
+msgstr "Mpango"
+
+msgid "Started"
+msgstr "Ulianza"
+
+msgid "Ends"
+msgstr "Unaisha"
+
+msgid "Last payment"
+msgstr "Malipo ya mwisho"
+
+msgid "To pay or change your plan, please contact Easy Fix."
+msgstr "Kulipa au kubadilisha mpango wako, tafadhali wasiliana na Easy Fix."
+
+msgid "Payments and invoices"
+msgstr "Malipo na ankara"
+
+msgid "Invoice"
+msgstr "Ankara"
+
+msgid "Covers"
+msgstr "Muda unaolipiwa"
+
+msgid "%(days)s day left"
+msgid_plural "%(days)s days left"
+msgstr[0] "siku %(days)s imebaki"
+msgstr[1] "siku %(days)s zimebaki"
+
+msgid "Only the restaurant owner can see the subscription."
+msgstr "Mmiliki wa mgahawa pekee ndiye anayeweza kuona usajili."
+
+msgid "Your Easy Fix subscription has ended."
+msgstr "Usajili wako wa Easy Fix umeisha."
+
+msgid "Your Easy Fix subscription ends soon."
+msgstr "Usajili wako wa Easy Fix unaisha hivi karibuni."
+
+msgid "It ends today."
+msgstr "Unaisha leo."
+
+msgid "It ended on %(day)s. The system will stop working on %(block)s unless it is renewed."
+msgstr "Uliisha tarehe %(day)s. Mfumo utaacha kufanya kazi tarehe %(block)s usiposasishwa."
+
+msgid "It ends on %(day)s (%(days)s day left)."
+msgid_plural "It ends on %(day)s (%(days)s days left)."
+msgstr[0] "Unaisha tarehe %(day)s (siku %(days)s imebaki)."
+msgstr[1] "Unaisha tarehe %(day)s (siku %(days)s zimebaki)."
+
+msgid "Please contact Easy Fix to pay and renew."
+msgstr "Tafadhali wasiliana na Easy Fix ulipe na usasishe."
+
+msgid "See subscription"
+msgstr "Angalia usajili"
+
+msgid "Please tell the restaurant owner."
+msgstr "Tafadhali mjulishe mmiliki wa mgahawa."
+
+msgid "Invoice / receipt"
+msgstr "Ankara / risiti"
+
+msgid "Billed to"
+msgstr "Imetolewa kwa"
+
+msgid "Paid by"
+msgstr "Imelipwa kwa"
+
+msgid "Thank you for using Easy Fix Hospitality."
+msgstr "Asante kwa kutumia Easy Fix Hospitality."
+
+msgid "Easy Fix subscription (%(months)s month)"
+msgid_plural "Easy Fix subscription (%(months)s months)"
+msgstr[0] "Usajili wa Easy Fix (mwezi %(months)s)"
+msgstr[1] "Usajili wa Easy Fix (miezi %(months)s)"
+
+msgid "Daily sales"
+msgstr "Mauzo ya kila siku"
+
+msgid "Could not load the chart. Please try again."
+msgstr "Imeshindwa kupakia chati. Tafadhali jaribu tena."
+
+msgid "Placed"
+msgstr "Imewekwa"
+
+msgid "No payments yet"
+msgstr "Bado hakuna malipo"
+
+msgid "To change your plan, contact the Easy Fix system administrator."
+msgstr "Kubadilisha mpango wako, wasiliana na msimamizi wa mfumo wa Easy Fix."
+
+msgid "Plans are changed by Easy Fix. Please contact the system administrator to move between the Single and Pro plans."
+msgstr "Mipango hubadilishwa na Easy Fix. Tafadhali wasiliana na msimamizi wa mfumo ili kuhama kati ya mpango wa Single na Pro."
+
+msgid "Stock must be a whole number between 0 and 1,000,000."
+msgstr "Akiba lazima iwe namba kamili kati ya 0 na 1,000,000."
+
+msgid "Preparation time must be between 1 and 1,440 minutes."
+msgstr "Muda wa kuandaa lazima uwe kati ya dakika 1 na 1,440."
+
+msgid "New restaurants are added by Easy Fix"
+msgstr "Migahawa mipya huongezwa na Easy Fix"
+
+msgid "Online sign-up for restaurant owners is closed. To open a restaurant on Easy Fix Hospitality, please contact the Easy Fix team and we will set it up for you."
+msgstr "Usajili wa mtandaoni kwa wamiliki wa migahawa umefungwa. Kufungua mgahawa kwenye Easy Fix Hospitality, tafadhali wasiliana na timu ya Easy Fix nasi tutakuwekea."
+
+msgid "Back to login"
+msgstr "Rudi kuingia"

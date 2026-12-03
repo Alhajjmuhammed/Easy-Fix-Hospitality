@@ -5,6 +5,7 @@ import { WebView } from 'react-native-webview';
 import * as Location from 'expo-location';
 import { useNavigation } from '@react-navigation/native';
 import NetInfo from '@react-native-community/netinfo';
+import { isOnlineState } from '../../utils/network';
 import { API_BASE_URL } from '../../config';
 import { useAuthStore } from '../../store/useAuthStore';
 import {
@@ -243,7 +244,7 @@ export default function RiderActiveDeliveryScreen({ route }) {
             if (refusedInARow >= 5) {
               NetInfo.fetch().then((net) => {
                 if (!active) return;
-                if (net?.isConnected && net?.isInternetReachable !== false) {
+                if (isOnlineState(net)) {
                   setSnack('Live tracking is not available for this delivery');
                 } else {
                   retry();
@@ -306,7 +307,7 @@ export default function RiderActiveDeliveryScreen({ route }) {
   // ── Actions ──────────────────────────────────────────────────────────────
   const handlePickedUp = async () => {
     const net = await NetInfo.fetch();
-    if (!net.isConnected) { setSnack('No internet — connect to mark as picked up'); return; }
+    if (!isOnlineState(net)) { setSnack('No internet — connect to mark as picked up'); return; }
     setActioning(true);
     try {
       await apiMarkPickedUp(assignmentOrderId);
@@ -322,7 +323,7 @@ export default function RiderActiveDeliveryScreen({ route }) {
 
   const handleDelivered = async () => {
     const net = await NetInfo.fetch();
-    if (!net.isConnected) { setSnack('No internet — connect to mark as delivered'); return; }
+    if (!isOnlineState(net)) { setSnack('No internet — connect to mark as delivered'); return; }
     Alert.alert(
       t('Confirm Delivery'),
       t('Mark this order as delivered?'),

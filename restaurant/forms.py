@@ -16,16 +16,30 @@ class ProductForm(forms.ModelForm):
             'main_category': forms.Select(attrs={'class': 'form-select'}),
             'sub_category': forms.Select(attrs={'class': 'form-select'}),
             'price': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': '0'}),
-            'available_in_stock': forms.NumberInput(attrs={'class': 'form-control', 'min': '0'}),
+            'available_in_stock': forms.NumberInput(attrs={'class': 'form-control', 'min': '0', 'max': '1000000'}),
             'is_available': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
-            'preparation_time': forms.NumberInput(attrs={'class': 'form-control', 'min': '1'}),
+            'preparation_time': forms.NumberInput(attrs={'class': 'form-control', 'min': '1', 'max': '1440'}),
             'station': forms.Select(attrs={'class': 'form-select'}),
         }
     
+    def clean_available_in_stock(self):
+        value = self.cleaned_data.get('available_in_stock')
+        if value is not None and not 0 <= value <= 1_000_000:
+            from django.utils.translation import gettext as _t
+            raise forms.ValidationError(_t('Stock must be a whole number between 0 and 1,000,000.'))
+        return value
+
+    def clean_preparation_time(self):
+        value = self.cleaned_data.get('preparation_time')
+        if value is not None and not 1 <= value <= 1440:
+            from django.utils.translation import gettext as _t
+            raise forms.ValidationError(_t('Preparation time must be between 1 and 1,440 minutes.'))
+        return value
+
     def __init__(self, *args, **kwargs):
         owner = kwargs.pop('owner', None)
         super().__init__(*args, **kwargs)
-        
+
         # Filter main categories by owner
         if owner:
             self.fields['main_category'].queryset = MainCategory.objects.filter(

@@ -44,6 +44,33 @@
     </div>
 </div>
 
+{% if expiring_subscriptions %}
+<div class="card mb-4 border-warning">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="fas fa-hourglass-half me-2 text-warning"></i>Subscriptions ending soon</h5>
+        <a href="{% url 'system_admin:billing_list' %}" class="btn btn-sm btn-outline-primary">Billing</a>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 align-middle">
+                <thead><tr><th>Restaurant</th><th>Plan</th><th>Ends</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                {% for e in expiring_subscriptions %}
+                <tr>
+                    <td>{{ e.sub.restaurant_owner.restaurant_name|default:e.sub.restaurant_owner.username }}</td>
+                    <td>{{ e.sub.get_subscription_plan_display }}</td>
+                    <td>{{ e.sub.subscription_end_date|date:"d M Y" }}</td>
+                    <td>{% if e.days_left >= 0 %}<span class="badge bg-warning text-dark">{{ e.days_left }} day{{ e.days_left|pluralize }} left</span>{% else %}<span class="badge bg-danger">Ended &middot; blocked on {{ e.block_date|date:"d M" }}</span>{% endif %}</td>
+                    <td class="text-end"><a href="{% url 'system_admin:billing_detail' e.sub.restaurant_owner_id %}" class="btn btn-sm btn-success">Record payment</a></td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
 <div class="row">
     <div class="col-lg-8 mb-4">
         <div class="card h-100">

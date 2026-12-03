@@ -11,6 +11,7 @@ import {
 } from 'react-native-paper';
 import { useNavigation } from '@react-navigation/native';
 import NetInfo from '@react-native-community/netinfo';
+import { isOnlineState } from '../../utils/network';
 import { apiOrderDetail } from '../../api/orders';
 import { getOrderById } from '../../database/operations';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -48,7 +49,7 @@ export default function ReceiptScreen({ route }) {
       try {
         const net = await NetInfo.fetch();
         if (!mountedRef.current) return;
-        if (!net.isConnected) {
+        if (!isOnlineState(net)) {
           setIsOffline(true);
           const cached = await getOrderById(orderId);
           if (!mountedRef.current) return;

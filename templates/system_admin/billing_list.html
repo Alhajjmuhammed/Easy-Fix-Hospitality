@@ -1,0 +1,41 @@
+{% extends 'system_admin/base.html' %}
+
+{% block title %}Billing - System Administration{% endblock %}
+{% block page_title %}Billing{% endblock %}
+{% block page_subtitle %}Subscriptions, payments and invoices{% endblock %}
+
+{% block content %}
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0"><i class="fas fa-file-invoice-dollar me-2"></i>All subscriptions</h5></div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <thead>
+                    <tr><th>Restaurant</th><th>Plan</th><th>Status</th><th>Ends</th><th>Fee / month</th><th>Last payment</th><th></th></tr>
+                </thead>
+                <tbody>
+                {% for r in rows %}
+                <tr>
+                    <td><strong>{{ r.name }}</strong><br><small class="text-muted">{{ r.sub.restaurant_owner.username }}</small></td>
+                    <td>{{ r.sub.get_subscription_plan_display }}</td>
+                    <td>
+                        {% if r.sub.is_blocked_by_admin %}<span class="badge bg-dark">Blocked</span>
+                        {% elif r.sub.subscription_status != 'active' %}<span class="badge bg-secondary">{{ r.sub.get_subscription_status_display }}</span>
+                        {% elif r.days_left < 0 %}<span class="badge bg-danger">Ended {{ r.days_left|stringformat:"d"|slice:"1:" }} day{{ r.days_left|pluralize }} ago</span>
+                        {% elif r.days_left <= warn_days %}<span class="badge bg-warning text-dark">{{ r.days_left }} day{{ r.days_left|pluralize }} left</span>
+                        {% else %}<span class="badge bg-success">Active</span>{% endif %}
+                    </td>
+                    <td>{{ r.sub.subscription_end_date|date:"d M Y" }}</td>
+                    <td>{{ r.sub.monthly_fee }}</td>
+                    <td>{% if r.last_payment %}{{ r.last_payment.currency }} {{ r.last_payment.amount }} &middot; {{ r.last_payment.paid_on|date:"d M Y" }}{% else %}<span class="text-muted">None</span>{% endif %}</td>
+                    <td class="text-end"><a href="{% url 'system_admin:billing_detail' r.sub.restaurant_owner_id %}" class="btn btn-sm btn-outline-primary">Open</a></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="7" class="text-center text-muted py-4">No subscriptions yet.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,55 @@
+{% extends 'admin_panel/base.html' %}
+{% load i18n %}
+
+{% block title %}{% translate "Subscription" %}{% endblock %}
+{% block page_title %}{% translate "Subscription" %}{% endblock %}
+{% block page_description %}{% translate "Your Easy Fix plan, payments and invoices" %}{% endblock %}
+
+{% block content %}
+{% if not sub %}
+<div class="alert alert-info">{% translate "No subscription details yet. Please contact Easy Fix." %}</div>
+{% else %}
+<div class="row">
+    <div class="col-lg-5 mb-4">
+        <div class="card h-100">
+            <div class="card-header"><h5 class="mb-0"><i class="fas fa-id-card me-2"></i>{% translate "Your plan" %}</h5></div>
+            <div class="card-body">
+                <table class="table table-sm mb-0">
+                    <tr><th>{% translate "Plan" %}</th><td>{{ sub.get_subscription_plan_display }}</td></tr>
+                    <tr><th>{% translate "Started" %}</th><td>{{ sub.subscription_start_date|date:"d M Y" }}</td></tr>
+                    <tr><th>{% translate "Ends" %}</th><td><strong>{{ sub.subscription_end_date|date:"d M Y" }}</strong>
+                        {% if days_left >= 0 %}<small class="text-muted">({% blocktranslate count days=days_left %}{{ days }} day left{% plural %}{{ days }} days left{% endblocktranslate %})</small>{% endif %}</td></tr>
+                    <tr><th>{% translate "Last payment" %}</th><td>{{ sub.last_payment_date|date:"d M Y"|default:"-" }}</td></tr>
+                </table>
+                <p class="text-muted small mt-3 mb-0">{% translate "To pay or change your plan, please contact Easy Fix." %}</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-7 mb-4">
+        <div class="card h-100">
+            <div class="card-header"><h5 class="mb-0"><i class="fas fa-receipt me-2"></i>{% translate "Payments and invoices" %}</h5></div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0 align-middle">
+                        <thead><tr><th>{% translate "Invoice" %}</th><th>{% translate "Date" %}</th><th>{% translate "Amount" %}</th><th>{% translate "Covers" %}</th><th></th></tr></thead>
+                        <tbody>
+                        {% for p in payments %}
+                        <tr>
+                            <td>{{ p.invoice_number }}</td>
+                            <td>{{ p.paid_on|date:"d M Y" }}</td>
+                            <td>{{ p.currency }} {{ p.amount }}</td>
+                            <td>{{ p.period_start|date:"d M Y" }} &ndash; {{ p.period_end|date:"d M Y" }}</td>
+                            <td class="text-end"><a href="{% url 'admin_panel:my_invoice' p.id %}" target="_blank" class="btn btn-sm btn-outline-secondary"><i class="fas fa-print me-1"></i>{% translate "Invoice" %}</a></td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="5" class="text-center text-muted py-4">{% translate "No payments yet" %}</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1287,6 +1287,52 @@ class SubscriptionLog(models.Model):
         return f"{self.subscription} - {self.get_action_display()}"
 
 
+class SubscriptionPayment(models.Model):
+    """
+    A payment a restaurant made to Easy Fix for its subscription, recorded by the system admin.
+    Recording one moves the subscription's end date forward by the months paid for, and its
+    invoice number is what the printed invoice/receipt shows.
+    """
+
+    METHOD_CHOICES = [
+        ('cash', 'Cash'),
+        ('mobile_money', 'Mobile Money'),
+        ('bank', 'Bank Transfer'),
+        ('card', 'Card'),
+        ('other', 'Other'),
+    ]
+
+    subscription = models.ForeignKey(
+        RestaurantSubscription, on_delete=models.PROTECT, related_name='payments')
+    invoice_number = models.CharField(max_length=30, unique=True, null=True, blank=True)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=3, default='USD')
+    method = models.CharField(max_length=20, choices=METHOD_CHOICES, default='cash')
+    reference = models.CharField(max_length=100, blank=True, help_text='Receipt, transaction or bank reference')
+    months = models.PositiveIntegerField(default=1)
+    paid_on = models.DateField(default=date.today)
+    period_start = models.DateField()
+    period_end = models.DateField()
+    notes = models.TextField(blank=True)
+    recorded_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='recorded_subscription_payments')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Subscription Payment'
+        verbose_name_plural = 'Subscription Payments'
+        ordering = ['-paid_on', '-id']
+
+    def __str__(self):
+        return f"{self.invoice_number or self.pk} - {self.currency} {self.amount}"
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if not self.invoice_number:
+            self.invoice_number = f"EF-{self.paid_on.year}-{self.pk:05d}"
+            type(self).objects.filter(pk=self.pk).update(invoice_number=self.invoice_number)
+
+
 class AdminSectionPermission(models.Model):
     SECTIONS = [
         ('dashboard',   'Dashboard'),

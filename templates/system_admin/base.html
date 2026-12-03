@@ -635,6 +635,14 @@
                 </a>
             </li>
             {% endif %}
+            {% if request.user.is_administrator or 'restaurants' in sv %}
+            <li>
+                <a href="{% url 'system_admin:billing_list' %}" class="{% if 'billing' in request.resolver_match.url_name %}active{% endif %}">
+                    <i class="fas fa-file-invoice-dollar"></i>
+                    <span>Billing</span>
+                </a>
+            </li>
+            {% endif %}
             {% if request.user.is_administrator or 'riders' in sv %}
             <li>
                 <a href="{% url 'system_admin:manage_riders' %}" class="{% if request.resolver_match.url_name == 'manage_riders' %}active{% endif %}">
@@ -661,13 +669,19 @@
                     <span>Admin Staff</span>
                 </a>
             </li>
+            <li>
+                <a href="{% url 'system_admin:audit_log' %}" class="{% if request.resolver_match.url_name == 'audit_log' %}active{% endif %}">
+                    <i class="fas fa-history"></i>
+                    <span>Audit Log</span>
+                </a>
+            </li>
             {% endif %}
 
             <!-- User Section -->
             <li class="menu-section">Account</li>
             {% endwith %}
             <li>
-                <a href="#" onclick="showMessage('Profile management coming soon')">
+                <a href="{% url 'system_admin:my_profile' %}" class="{% if request.resolver_match.url_name == 'my_profile' %}active{% endif %}">
                     <i class="fas fa-user"></i>
                     <span>My Profile</span>
                 </a>

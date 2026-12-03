@@ -856,6 +856,12 @@
                         <span>{% translate "Printer Settings" %}</span>
                     </a>
                     {% endif %}
+                    {% if user.is_owner or user.is_main_owner %}
+                    <a class="nav-link {% if request.resolver_match.url_name == 'my_subscription' %}active{% endif %}" href="{% url 'admin_panel:my_subscription' %}" data-tooltip="{% translate 'Subscription' %}">
+                        <i class="fas fa-file-invoice-dollar"></i>
+                        <span>{% translate "Subscription" %}</span>
+                    </a>
+                    {% endif %}
                     <a class="nav-link {% if request.resolver_match.url_name == 'profile' %}active{% endif %}" href="{% url 'admin_panel:profile' %}" data-tooltip="{% translate 'My Profile' %}">
                         <i class="fas fa-user-circle"></i>
                         <span>{% translate "My Profile" %}</span>
@@ -895,6 +901,7 @@
             <!-- Content Wrapper -->
             <div class="content-wrapper">
     {% include '_toasts.html' %}
+    {% include 'billing/_subscription_notice.html' %}
 
                 {% block content %}{% endblock %}
             </div>

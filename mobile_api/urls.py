@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import auth, menu, tables, orders, payments, bill_requests, sync, reports, waste, restaurants, delivery, reservations, feedback, staff_meals, day_summary
+from .views import auth, menu, tables, orders, payments, bill_requests, sync, reports, waste, restaurants, delivery, reservations, feedback, staff_meals, day_summary, app_release
 from attendance import views_mobile as attendance
 from cashier import views_loyalty as loyalty
 from cashier import views_mobile_money as mobile_money
@@ -14,6 +14,7 @@ urlpatterns = [
     path('auth/register/',    auth.register,        name='register'),
     path('auth/push-token/',  auth.save_push_token, name='save_push_token'),
     path('auth/language/',    auth.save_language,   name='save_language'),
+    path('app/latest/',      app_release.latest_app, name='latest_app'),  # newest staff app (update check)
 
     # ── Menu ───────────────────────────────────────────────────────────────
     path('menu/',         menu.menu,          name='menu'),

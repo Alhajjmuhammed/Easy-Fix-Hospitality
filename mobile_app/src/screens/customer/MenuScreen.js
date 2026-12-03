@@ -21,6 +21,7 @@ import {
   Badge,
 } from 'react-native-paper';
 import NetInfo from '@react-native-community/netinfo';
+import { isOnlineState } from '../../utils/network';
 import { apiMenu } from '../../api/menu';
 import { getCategories, saveCategories, getSyncMeta } from '../../database/operations';
 import { useCartStore } from '../../store/useCartStore';
@@ -57,7 +58,7 @@ export default function MenuScreen({ navigation }) {
     try {
       const net = await NetInfo.fetch();
       if (!mountedRef.current || seq !== loadSeq.current) return;
-      if (net.isConnected) {
+      if (isOnlineState(net)) {
         const data = await apiMenu();
         if (!mountedRef.current || seq !== loadSeq.current) return;
         // Show the menu at once; saving it on the phone for offline use happens after

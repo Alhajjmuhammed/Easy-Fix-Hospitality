@@ -15,6 +15,7 @@ import {
   Portal,
 } from 'react-native-paper';
 import NetInfo from '@react-native-community/netinfo';
+import { isOnlineState } from '../../utils/network';
 import client from '../../api/client';
 import { getOfflinePendingOrders, getSyncMeta, setSyncMeta, getLocalReportStats, getProducts } from '../../database/operations';
 import { useCurrency } from '../../hooks/useCurrency';
@@ -74,7 +75,7 @@ export default function CCReportsScreen() {
     if (!silent) setLoading(true);
     try {
       const net = await NetInfo.fetch();
-      if (!net.isConnected) {
+      if (!isOnlineState(net)) {
         const [cached, cachedTs, cachedPeriod, pending] = await Promise.all([
           getSyncMeta('cc_report_cache'),
           getSyncMeta('cc_report_cache_ts'),
@@ -86,7 +87,7 @@ export default function CCReportsScreen() {
             setData(JSON.parse(cached));
             setCacheTimestamp(cachedTs || null);
             if (cachedPeriod && cachedPeriod !== period) {
-              setSnack(`Offline – showing cached "${cachedPeriod}" data (not "${period}")`);
+              setSnack(t('Offline – showing cached "{cached}" data (not "{current}")', { cached: t(cachedPeriod), current: t(period) }));
             }
           } catch (_) {
             await setSyncMeta('cc_report_cache', '').catch(() => {});

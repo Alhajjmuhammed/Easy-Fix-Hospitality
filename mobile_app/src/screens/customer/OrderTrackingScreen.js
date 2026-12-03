@@ -20,6 +20,7 @@ import { apiOrderDetail, apiCancelOrder } from '../../api/orders';
 import { apiCreateBillRequest } from '../../api/billRequests';
 import { saveOfflineBillRequest, getOrderById, cacheOrders } from '../../database/operations';
 import NetInfo from '@react-native-community/netinfo';
+import { isOnlineState } from '../../utils/network';
 import { useSyncStore } from '../../store/useSyncStore';
 import { useCurrency } from '../../hooks/useCurrency';
 import OrderRatingCard from '../../components/OrderRatingCard';
@@ -123,7 +124,7 @@ export default function OrderTrackingScreen({ route }) {
     try {
       const net = await NetInfo.fetch();
       if (!mountedRef.current) return;
-      if (net.isConnected) {
+      if (isOnlineState(net)) {
         const data = await apiOrderDetail(orderId);
         if (!mountedRef.current) return;
         setOrder(data);
@@ -170,7 +171,7 @@ export default function OrderTrackingScreen({ route }) {
     try {
       const net = await NetInfo.fetch();
       if (!mountedRef.current) return;
-      if (net.isConnected) {
+      if (isOnlineState(net)) {
         await apiCreateBillRequest(order.table_info);
         if (!mountedRef.current) return;
         setOrder((prev) => prev ? { ...prev, pending_bill_requested: true } : prev);
@@ -192,7 +193,7 @@ export default function OrderTrackingScreen({ route }) {
   const handleCancelConfirm = async () => {
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!net.isConnected) { setSnack(t('No internet — connect to cancel the order')); setCancelVisible(false); return; }
+    if (!isOnlineState(net)) { setSnack(t('No internet — connect to cancel the order')); setCancelVisible(false); return; }
     setCancelling(true);
     try {
       const reason = cancelReason.trim() || 'Changed mind / No longer needed';

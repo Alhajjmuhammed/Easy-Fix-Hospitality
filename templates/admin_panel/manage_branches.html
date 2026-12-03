@@ -185,16 +185,7 @@
                             </div>
                         </div>
                         <div class="col-md-6 text-md-end">
-                            {% if subscription_plan_code == 'SINGLE' %}
-                                <button type="button" class="btn btn-success btn-sm" onclick="upgradeToPro()">
-                                    <i class="fas fa-arrow-up me-1"></i> {% translate "Upgrade to Pro Plan" %}
-                                </button>
-                            {% else %}
-                                <button type="button" class="btn btn-outline-secondary btn-sm" onclick="downgradeToSingle()" 
-                                        {% if branches_count > 0 %}disabled title="{% translate "Delete all branches first" %}"{% endif %}>
-                                    <i class="fas fa-arrow-down me-1"></i> {% translate "Downgrade to Single" %}
-                                </button>
-                            {% endif %}
+                            <small class="text-muted"><i class="fas fa-info-circle me-1"></i>{% translate "To change your plan, contact the Easy Fix system administrator." %}</small>
                         </div>
                     </div>
                     

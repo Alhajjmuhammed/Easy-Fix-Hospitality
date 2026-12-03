@@ -28,6 +28,7 @@ import { usePrinterStore } from './src/store/usePrinterStore';
 import AppNavigator from './src/navigation/AppNavigator';
 import { useNetworkSync } from './src/hooks/useNetworkSync';
 import { usePushNotifications } from './src/hooks/usePushNotifications';
+import { useUpdateCheck } from './src/hooks/useUpdateCheck';
 import { useLockStore, IDLE_MS } from './src/store/useLockStore';
 import { useLanguageStore } from './src/store/useLanguageStore';
 import LockScreen from './src/screens/LockScreen';
@@ -143,6 +144,8 @@ function AppContent() {
   useNetworkSync();
   // Register for push notifications (all roles) and handle notification taps
   usePushNotifications();
+  // Offer a newer app the system admin uploaded (once a day at most)
+  useUpdateCheck(!!token);
 
   if (!ready) {
     return (

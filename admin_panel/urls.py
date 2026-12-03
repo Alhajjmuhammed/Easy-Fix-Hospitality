@@ -5,6 +5,7 @@ from . import views_branches
 from . import views_main_owner
 from . import views_permissions
 from . import views_open_orders
+from . import views_subscription
 
 app_name = 'admin_panel'
 
@@ -33,11 +34,15 @@ urlpatterns = [
     path('setup-main-restaurant/', views_branches.setup_main_restaurant, name='setup_main_restaurant'),
     
     # Temporary placeholder for reports - redirect to existing reports
-    path('consolidated-reports/', RedirectView.as_view(pattern_name='reports:dashboard'), name='consolidated_reports'),
+    path('consolidated-reports/', views_main_owner.consolidated_reports, name='consolidated_reports'),
+    path('branch-reports/<int:restaurant_id>/chart/', views_main_owner.branch_chart_data, name='branch_chart_data'),
+    path('orders/<int:order_id>/timeline/', views_main_owner.order_timeline, name='order_timeline'),
     
     # Existing URLs continue below...
     path('profile/', views.profile, name='profile'),
-    path('users/', views.manage_users, name='manage_users'),
+    path('subscription/', views_subscription.my_subscription, name='my_subscription'),
+    path('subscription/invoice/<int:payment_id>/', views_subscription.my_invoice, name='my_invoice'),
+path('users/', views.manage_users, name='manage_users'),
     path('products/', views.manage_products, name='manage_products'),
     path('orders/', views.manage_orders, name='manage_orders'),
     path('orders/open/', views_open_orders.open_orders, name='open_orders'),

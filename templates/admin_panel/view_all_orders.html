@@ -219,8 +219,10 @@
                     <select class="form-control" id="status" name="status">
                         <option value="">{% translate "All Statuses" %}</option>
                         <option value="pending" {% if status == 'pending' %}selected{% endif %}>{% translate "Pending" %}</option>
+                        <option value="confirmed" {% if status == 'confirmed' %}selected{% endif %}>{% translate "Confirmed" %}</option>
                         <option value="preparing" {% if status == 'preparing' %}selected{% endif %}>{% translate "Preparing" %}</option>
                         <option value="ready" {% if status == 'ready' %}selected{% endif %}>{% translate "Ready" %}</option>
+                        <option value="served" {% if status == 'served' %}selected{% endif %}>{% translate "Served" %}</option>
                         <option value="delivered" {% if status == 'delivered' %}selected{% endif %}>{% translate "Delivered" %}</option>
                         <option value="cancelled" {% if status == 'cancelled' %}selected{% endif %}>{% translate "Cancelled" %}</option>
                     </select>
@@ -484,8 +486,9 @@
 {% endblock %}
 
 {% block extra_js %}
-{% autoescape off %}{% translate "Error loading order details" as t_load_error %}{% translate "Order tracking feature coming soon for order #{id}" as t_tracking %}{% endautoescape %}
+{% autoescape off %}{% translate "Error loading order details" as t_load_error %}{% translate "Placed" as t_st_placed %}{% translate "Confirmed" as t_st_confirmed %}{% translate "Preparing" as t_st_preparing %}{% translate "Ready" as t_st_ready %}{% translate "Served" as t_st_served %}{% translate "Payments" as t_payments %}{% translate "No payments yet" as t_no_payments %}{% endautoescape %}
 <script>
+const CURRENCY_SYMBOL_TRACK = '{% currency_symbol %}';
 $(document).ready(function() {
     // Auto-submit form when filters change
     $('#date_from, #date_to, #status, #branch, #per_page, #sort_by').change(function() {
@@ -503,18 +506,53 @@ $(document).ready(function() {
 });
 
 function viewOrderDetails(orderId) {
-    // Load order details via AJAX
-    $.get(`/admin-panel/orders/${orderId}/details/`, function(data) {
-        $('#orderDetailsContent').html(data);
-        $('#orderDetailsModal').modal('show');
-    }).fail(function() {
-        alert("{{ t_load_error|escapejs }}");
+    // The order page returns {success, html}
+    $.get(`/admin-panel/orders/view/${orderId}/`, function(data) {
+        if (data && data.success) {
+            $('#orderDetailsContent').html(data.html);
+            $('#orderDetailsModal').modal('show');
+        } else {
+            alert((data && data.message) || "{{ t_load_error|escapejs }}");
+        }
+    }).fail(function(xhr) {
+        alert((xhr.responseJSON && xhr.responseJSON.message) || "{{ t_load_error|escapejs }}");
     });
 }
 
+// Track Order: the order's steps (placed, confirmed, preparing, ready, served) and its payments
 function trackOrder(orderId) {
-    // Implementation for order tracking
-    alert("{{ t_tracking|escapejs }}".replace('{id}', () => orderId));
+    const esc = s => $('<div>').text(s == null ? '' : String(s)).html();
+    const names = {placed: "{{ t_st_placed|escapejs }}", confirmed: "{{ t_st_confirmed|escapejs }}",
+                   preparing: "{{ t_st_preparing|escapejs }}", ready: "{{ t_st_ready|escapejs }}",
+                   served: "{{ t_st_served|escapejs }}"};
+    $.get(`/admin-panel/orders/${orderId}/timeline/`, function(d) {
+        if (!d.success) { alert(d.message || "{{ t_load_error|escapejs }}"); return; }
+        let html = `<h6 class="mb-1">#${esc(d.order_number)}${d.table ? ' &middot; ' + esc(d.table) : ''}</h6>
+                    <p class="text-muted mb-3">${esc(d.status_display)} &middot; ${esc(d.payment_status)} &middot; ${esc(CURRENCY_SYMBOL_TRACK)}${esc(d.total)}</p>
+                    <ul class="list-group mb-3">`;
+        d.steps.forEach(function(s) {
+            const done = !!s.at;
+            html += `<li class="list-group-item d-flex justify-content-between align-items-center${done ? '' : ' text-muted'}">
+                        <span><i class="fas ${done ? 'fa-check-circle text-success' : 'fa-circle'} me-2"></i>${esc(names[s.key] || s.key)}${s.by ? ' <small class="text-muted">(' + esc(s.by) + ')</small>' : ''}</span>
+                        <small>${done ? esc(s.at) : '&mdash;'}</small></li>`;
+        });
+        html += '</ul>';
+        if (d.payments.length) {
+            html += `<h6>{{ t_payments|escapejs }}</h6><ul class="list-group">`;
+            d.payments.forEach(function(p) {
+                html += `<li class="list-group-item d-flex justify-content-between${p.voided ? ' text-decoration-line-through text-muted' : ''}">
+                            <span>${esc(CURRENCY_SYMBOL_TRACK)}${esc(p.amount)} &middot; ${esc(p.method)}${p.by ? ' &middot; ' + esc(p.by) : ''}</span>
+                            <small>${esc(p.at)}</small></li>`;
+            });
+            html += '</ul>';
+        } else {
+            html += `<p class="text-muted mb-0">{{ t_no_payments|escapejs }}</p>`;
+        }
+        $('#orderDetailsContent').html(html);
+        $('#orderDetailsModal').modal('show');
+    }).fail(function(xhr) {
+        alert((xhr.responseJSON && xhr.responseJSON.message) || "{{ t_load_error|escapejs }}");
+    });
 }
 
 function exportOrders() {

@@ -141,6 +141,13 @@ class PrintJobViewSet(viewsets.ReadOnlyModelViewSet):
             stale_jobs.update(status='pending', printed_by_client='')
             logger.info(f"Auto-reset {count} stale 'printing' job(s) to 'pending'")
 
+        # Tickets waiting longer than 12 hours expire instead of printing late
+        try:
+            from .models_printjob import expire_old_jobs
+            expire_old_jobs(self.get_queryset())
+        except Exception:
+            logger.warning('Expiring old print jobs failed', exc_info=True)
+
         # Oldest first, at most PENDING_POLL_LIMIT per poll: a client that was offline for a
         # day must not pull (and the server serialise) the whole backlog in one response.
         # Nothing is dropped: the rest comes on the next polls, still oldest first.

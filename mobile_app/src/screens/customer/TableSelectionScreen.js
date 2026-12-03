@@ -16,6 +16,7 @@ import {
   List,
 } from 'react-native-paper';
 import NetInfo from '@react-native-community/netinfo';
+import { isOnlineState } from '../../utils/network';
 import { useFocusEffect } from '@react-navigation/native';
 import { apiTables } from '../../api/tables';
 import { getTables, saveTables } from '../../database/operations';
@@ -59,7 +60,7 @@ export default function TableSelectionScreen({ navigation }) {
     try {
       const net = await NetInfo.fetch();
       if (!mountedRef.current || seq !== loadSeq.current) return;
-      if (net.isConnected) {
+      if (isOnlineState(net)) {
         const data = await apiTables();
         if (!mountedRef.current || seq !== loadSeq.current) return;
         await saveTables(data);
@@ -122,7 +123,7 @@ export default function TableSelectionScreen({ navigation }) {
   const handleAddToExisting = async () => {
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!net.isConnected) {
+    if (!isOnlineState(net)) {
       setSnack(t('Offline – cannot fetch active orders. Use "New Order" to continue offline.'));
       return;
     }

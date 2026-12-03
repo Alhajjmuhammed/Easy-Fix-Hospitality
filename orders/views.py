@@ -2208,9 +2208,17 @@ def confirm_order(request, order_id):
                 (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner__in=managed_owner_ids(owner_filter)) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner__in=managed_owner_ids(owner_filter)))
             )
             # locked_get: PostgreSQL refuses SELECT DISTINCT ... FOR UPDATE (it made this page fail)
-            order = locked_get(kitchen_orders.filter(_oq_ko), id=order_id, status='pending')
+            order = locked_get(kitchen_orders.filter(_oq_ko), id=order_id)
         else:
-            order = locked_get(kitchen_orders, id=order_id, status='pending')
+            order = locked_get(kitchen_orders, id=order_id)
+        if order.status == 'confirmed':
+            # Paying a pending order confirms it (Dec 2026); a screen that had not refreshed yet
+            # still shows Confirm. Nothing to do: say so instead of an error.
+            return JsonResponse({'success': True, 'message': f'Order {order.order_number} is already confirmed.',
+                                 'new_status': order.get_status_display()})
+        if order.status != 'pending':
+            from django.http import Http404
+            raise Http404('Not pending')
 
         order.status = 'confirmed'
         order.confirmed_by = request.user
@@ -2361,6 +2369,10 @@ def update_order_status(request, order_id):
                 'served': ['ready', 'cancelled']  # Allow corrections
             })
         
+        if new_status == 'confirmed' and order.status == 'confirmed':
+            # already confirmed (e.g. by its payment): nothing to change
+            return JsonResponse({'success': True, 'message': f'Order {order.order_number} is already confirmed.',
+                                 'new_status': order.get_status_display()})
         if new_status not in valid_transitions.get(order.status, []):
             return JsonResponse({'success': False, 'message': 'Invalid status transition.'})
         
@@ -3510,6 +3522,7 @@ def print_bot(request, order_id):
             request.user.is_customer_care() or 
             request.user.is_cashier() or
             request.user.is_owner() or 
+            request.user.is_manager() or
             request.user.is_administrator()):
         messages.error(request, 'Access denied. Staff privileges required to print BOT.')
         return redirect('orders:my_orders')
@@ -3582,6 +3595,7 @@ def reprint_bot(request, order_id):
             request.user.is_customer_care() or 
             request.user.is_cashier() or
             request.user.is_owner() or 
+            request.user.is_manager() or
             request.user.is_administrator()):
         messages.error(request, 'Access denied. Staff privileges required.')
         return redirect('orders:my_orders')
@@ -3658,6 +3672,7 @@ def print_buffet(request, order_id):
             request.user.is_customer_care() or 
             request.user.is_cashier() or
             request.user.is_owner() or 
+            request.user.is_manager() or
             request.user.is_administrator()):
         messages.error(request, 'Access denied. Staff privileges required to print BUFFET.')
         return redirect('orders:my_orders')
@@ -3730,6 +3745,7 @@ def reprint_buffet(request, order_id):
             request.user.is_customer_care() or 
             request.user.is_cashier() or
             request.user.is_owner() or 
+            request.user.is_manager() or
             request.user.is_administrator()):
         messages.error(request, 'Access denied. Staff privileges required.')
         return redirect('orders:my_orders')
@@ -3806,6 +3822,7 @@ def print_service(request, order_id):
             request.user.is_customer_care() or 
             request.user.is_cashier() or
             request.user.is_owner() or 
+            request.user.is_manager() or
             request.user.is_administrator()):
         messages.error(request, 'Access denied. Staff privileges required to print SERVICE.')
         return redirect('orders:my_orders')
@@ -3878,6 +3895,7 @@ def reprint_service(request, order_id):
             request.user.is_customer_care() or 
             request.user.is_cashier() or
             request.user.is_owner() or 
+            request.user.is_manager() or
             request.user.is_administrator()):
         messages.error(request, 'Access denied. Staff privileges required.')
         return redirect('orders:my_orders')

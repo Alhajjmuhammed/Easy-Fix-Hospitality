@@ -1,0 +1,53 @@
+{% extends 'system_admin/base.html' %}
+
+{% block title %}Audit Log - System Administration{% endblock %}
+{% block page_title %}Audit Log{% endblock %}
+{% block page_subtitle %}Sign-ins, changes and security events{% endblock %}
+
+{% block content %}
+<form method="get" class="card mb-3">
+    <div class="card-body row g-2 align-items-end">
+        <div class="col-md-3">
+            <label class="form-label">Event</label>
+            <select name="event" class="form-select">
+                <option value="">All events</option>
+                {% for v, l in events %}<option value="{{ v }}" {% if v == event %}selected{% endif %}>{{ l }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3"><label class="form-label">User, text or IP</label><input type="text" name="q" value="{{ q }}" class="form-control"></div>
+        <div class="col-md-2"><label class="form-label">From</label><input type="date" name="date_from" value="{{ date_from }}" class="form-control"></div>
+        <div class="col-md-2"><label class="form-label">To</label><input type="date" name="date_to" value="{{ date_to }}" class="form-control"></div>
+        <div class="col-md-2 d-flex gap-2"><button class="btn btn-primary w-100">Filter</button><a href="{% url 'system_admin:audit_log' %}" class="btn btn-outline-secondary">Clear</a></div>
+    </div>
+</form>
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between"><span>{{ page.paginator.count }} event{{ page.paginator.count|pluralize }}</span><span class="text-muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span></div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0 align-middle">
+                <thead><tr><th>Time</th><th>Event</th><th>User</th><th>Details</th><th>IP</th></tr></thead>
+                <tbody>
+                {% for e in page %}
+                <tr>
+                    <td class="text-nowrap">{{ e.created_at|date:"d M Y H:i" }}</td>
+                    <td class="text-nowrap">{{ e.get_event_type_display }}</td>
+                    <td>{{ e.username }}</td>
+                    <td><small>{{ e.description|truncatechars:160 }}</small>{% if e.target_model %} <small class="text-muted">({{ e.target_model }} {{ e.target_id }})</small>{% endif %}</td>
+                    <td class="text-nowrap"><small>{{ e.ip_address|default:"" }}</small></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-center text-muted py-4">No events found.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% if page.paginator.num_pages > 1 %}
+    <div class="card-footer d-flex justify-content-between">
+        {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?{{ query_string }}{% if query_string %}&{% endif %}page={{ page.previous_page_number }}">Newer</a>{% else %}<span></span>{% endif %}
+        {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?{{ query_string }}{% if query_string %}&{% endif %}page={{ page.next_page_number }}">Older</a>{% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

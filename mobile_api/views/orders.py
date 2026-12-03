@@ -786,6 +786,9 @@ def update_order_status(request, order_id):
         order = _Order.objects.select_for_update(of=('self',)).get(pk=order.pk)
         # Re-check inside the lock — the status may have changed since the prefetch.
         # Return immediately so we release the lock as fast as possible on error paths.
+        if new_status == 'confirmed' and order.status == 'confirmed':
+            # already confirmed (e.g. by its payment, or a queued offline Confirm): nothing to change
+            return Response(OrderSerializer(order, context={'request': request}).data)
         _allowed = valid_transitions.get(order.status, [])
         if new_status not in _allowed:
             return Response(

@@ -216,4 +216,7 @@ export default {
   'PAPER SIZE': 'UKUBWA WA KARATASI',
   'Small printer': 'Printa ndogo',
   'Big printer': 'Printa kubwa',
+  // 1.3.3
+  'Order marked as {status}': 'Oda imewekwa: {status}',
+  'Not saved: no internet and the phone could not keep it. Please try again.': 'Haijahifadhiwa: hakuna mtandao na simu imeshindwa kuihifadhi. Tafadhali jaribu tena.',
 };

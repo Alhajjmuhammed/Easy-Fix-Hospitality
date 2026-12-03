@@ -17,10 +17,17 @@ import {
   TextInput,
 } from 'react-native-paper';
 import NetInfo from '@react-native-community/netinfo';
+import { isOnlineState } from '../../utils/network';
 import { apiOrders, apiCancelOrder, apiTransferTable } from '../../api/orders';
 import { apiTables } from '../../api/tables';
 import { apiBillRequests, apiCompleteBillRequest } from '../../api/billRequests';
-import { getOrders, cacheOrders, getOfflinePendingOrders, deleteOfflineOrder } from '../../database/operations';
+import { getOrders, cacheOrders, getOfflinePendingOrders, deleteOfflineOrder, getSyncMeta, setSyncMeta } from '../../database/operations';
+
+// The last bill requests seen online, shown again while offline (cleared at logout)
+const BILL_CACHE_KEY = 'cc_bill_requests_cache';
+const loadCachedBillRequests = async () => {
+  try { return JSON.parse((await getSyncMeta(BILL_CACHE_KEY)) || '[]') || []; } catch { return []; }
+};
 import { useSyncStore } from '../../store/useSyncStore';
 import SyncWarningsBanner from '../../components/SyncWarningsBanner';
 import { useCurrency } from '../../hooks/useCurrency';
@@ -179,18 +186,21 @@ export default function CCDashboardScreen({ navigation }) {
       const offlinePending = await getOfflinePendingOrders();
       if (!mountedRef.current) return;
 
-      if (net.isConnected) {
+      if (isOnlineState(net)) {
         // Bill requests need the "Request Bill" permission: when it is off the server answers
         // 403. That must only leave this list empty — it used to fail the whole screen and
         // show "Offline" while the phone was online.
         const [ordersData, billData] = await Promise.all([
           apiOrders({ period: 'today' }),
-          apiBillRequests().catch(() => ({ bill_requests: [] })),
+          apiBillRequests().catch(() => null),
         ]);
         if (!mountedRef.current) return;
         const orders = Array.isArray(ordersData) ? ordersData : [];
         const allOrders = [...offlinePending, ...orders];
-        setBillRequests(billData.bill_requests || []);
+        setBillRequests(billData?.bill_requests || []);
+        if (billData) {
+          try { await setSyncMeta(BILL_CACHE_KEY, JSON.stringify(billData.bill_requests || [])); } catch { /* best-effort */ }
+        }
         setRecentOrders(allOrders.slice(0, 10));
         setStats({
           total:     allOrders.length,
@@ -205,7 +215,7 @@ export default function CCDashboardScreen({ navigation }) {
         if (!mountedRef.current) return;
         const allOrders = [...offlinePending, ...cached];
         setRecentOrders(allOrders.slice(0, 10));
-        setBillRequests([]);
+        setBillRequests(await loadCachedBillRequests());
         setStats({
           total:     allOrders.length,
           pending:   allOrders.filter((o) => ['pending', 'confirmed'].includes(o.status)).length,
@@ -221,7 +231,7 @@ export default function CCDashboardScreen({ navigation }) {
         if (!mountedRef.current) return;
         const allOrders = [...offlinePending, ...cached];
         setRecentOrders(allOrders.slice(0, 10));
-        setBillRequests([]);
+        setBillRequests(await loadCachedBillRequests());
         setStats({
           total:     allOrders.length,
           pending:   allOrders.filter((o) => ['pending', 'confirmed'].includes(o.status)).length,
@@ -247,7 +257,7 @@ export default function CCDashboardScreen({ navigation }) {
   const handleComplete = async (id) => {
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!net.isConnected) { setSnack(t('No internet — connect to complete a bill request')); return; }
+    if (!isOnlineState(net)) { setSnack(t('No internet — connect to complete a bill request')); return; }
     setCompleting(id);
     try {
       await apiCompleteBillRequest(id);
@@ -299,7 +309,7 @@ export default function CCDashboardScreen({ navigation }) {
     if (!cancelDialog) return;
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!net.isConnected) { setSnack(t('No internet — connect to cancel an order')); setCancelDialog(null); return; }
+    if (!isOnlineState(net)) { setSnack(t('No internet — connect to cancel an order')); setCancelDialog(null); return; }
     setCancelling(true);
     try {
       await apiCancelOrder(cancelDialog.id, cancelReason.trim());
@@ -336,7 +346,7 @@ export default function CCDashboardScreen({ navigation }) {
     if (!transferDialog || !targetTable) return;
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!net.isConnected) { setSnack(t('No internet — connect to transfer table')); setTransferDialog(null); return; }
+    if (!isOnlineState(net)) { setSnack(t('No internet — connect to transfer table')); setTransferDialog(null); return; }
     setTransferring(true);
     try {
       await apiTransferTable(transferDialog.id, targetTable.id);

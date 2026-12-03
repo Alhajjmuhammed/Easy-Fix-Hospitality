@@ -21,12 +21,32 @@ def _payment_status_changed(sender, instance, created, update_fields=None, **kwa
     instance._loaded_payment_status = instance.payment_status
     if old == instance.payment_status or (not created and old is None):
         return
+    if instance.payment_status == 'paid' and instance.status == 'pending':
+        _confirm_paid_order(instance)
     if instance.payment_status == 'paid' or old == 'paid':
         from cashier.loyalty import sync_order_points  # never raises
         sync_order_points(instance)
     if instance.payment_status == 'paid':
         from .sms import order_paid  # never raises
         order_paid(instance)
+
+
+def _confirm_paid_order(order):
+    """
+    A fully paid order that is still Pending becomes Confirmed (Dec 2026, owner's decision):
+    most restaurants take the money first and never press Confirm, which left thousands of
+    paid orders in Pending. Only the status changes: nothing is printed or sent, stock is the
+    same for both statuses, and the table rules are unchanged (a paid order holds no table).
+    The instance is updated too, so a later save() in the same request keeps Confirmed.
+    """
+    from django.utils import timezone
+    now = timezone.now()
+    if Order.objects.filter(pk=order.pk, status='pending').update(status='confirmed'):
+        Order.objects.filter(pk=order.pk, confirmed_at__isnull=True).update(confirmed_at=now)
+        order.status = 'confirmed'
+        order._loaded_status = 'confirmed'
+        if not order.confirmed_at:
+            order.confirmed_at = now
 
 
 @receiver(post_save, sender=Order)

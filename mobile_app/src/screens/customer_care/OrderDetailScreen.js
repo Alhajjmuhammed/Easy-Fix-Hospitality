@@ -17,6 +17,7 @@ import {
   Menu,
 } from 'react-native-paper';
 import NetInfo from '@react-native-community/netinfo';
+import { isOnlineState } from '../../utils/network';
 import { apiOrderDetail, apiCancelOrder, apiCancelOrderItem, apiTransferTable } from '../../api/orders';
 import { apiTables } from '../../api/tables';
 import { getOrderById } from '../../database/operations';
@@ -70,7 +71,7 @@ export default function OrderDetailScreen({ route, navigation }) {
     try {
       const net = await NetInfo.fetch();
       if (!mountedRef.current) return;
-      if (!net.isConnected) {
+      if (!isOnlineState(net)) {
         const cached = await getOrderById(orderId);
         if (!mountedRef.current) return;
         if (cached) { setOrder(cached); setIsOffline(true); }
@@ -107,7 +108,7 @@ export default function OrderDetailScreen({ route, navigation }) {
     if (!cancelItemTarget) return;
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!net.isConnected) { setSnack(t('No internet — connect to remove item')); setCancelItemDialog(false); return; }
+    if (!isOnlineState(net)) { setSnack(t('No internet — connect to remove item')); setCancelItemDialog(false); return; }
     setCancellingItem(true);
     try {
       const res = await apiCancelOrderItem(cancelItemTarget.id, cancelItemReason);
@@ -125,7 +126,7 @@ export default function OrderDetailScreen({ route, navigation }) {
   const handleCancel = async () => {
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!net.isConnected) { setSnack(t('No internet — connect to cancel order')); setCancelDialog(false); return; }
+    if (!isOnlineState(net)) { setSnack(t('No internet — connect to cancel order')); setCancelDialog(false); return; }
     setCancelling(true);
     try {
       await apiCancelOrder(orderId, cancelReason || 'Cancelled by customer care');
@@ -183,7 +184,7 @@ export default function OrderDetailScreen({ route, navigation }) {
     if (!targetTable) return;
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!net.isConnected) { setSnack(t('No internet — connect to transfer table')); setTransferDialog(false); return; }
+    if (!isOnlineState(net)) { setSnack(t('No internet — connect to transfer table')); setTransferDialog(false); return; }
     setTransferring(true);
     try {
       await apiTransferTable(orderId, targetTable.id);

@@ -129,3 +129,22 @@ class PrintJob(models.Model):
     def is_stale(self):
         """Is this job older than 1 hour and still pending?"""
         return self.status == 'pending' and self.age_seconds > 3600
+
+
+# ── Old tickets expire instead of printing late (Dec 2026) ─────────────────────────────────
+# A Print Client that was off for days used to print the whole backlog the moment it came
+# back (old kitchen tickets, receipts for customers long gone). A ticket still waiting after
+# PRINT_JOB_MAX_AGE_HOURS is marked failed with EXPIRED_MESSAGE instead. A ticket someone
+# retries by hand afterwards (retry_count > 0) is not expired again.
+PRINT_JOB_MAX_AGE_HOURS = 12
+EXPIRED_MESSAGE = 'Expired: not printed within 12 hours (the Print Client was off)'
+
+
+def expire_old_jobs(queryset=None):
+    """Mark waiting tickets older than PRINT_JOB_MAX_AGE_HOURS as expired. Returns how many."""
+    from datetime import timedelta
+    from django.db.models import F
+    qs = PrintJob.objects.all() if queryset is None else queryset
+    cutoff = timezone.now() - timedelta(hours=PRINT_JOB_MAX_AGE_HOURS)
+    return qs.filter(status='pending', retry_count=0, created_at__lt=cutoff).update(
+        status='failed', error_message=EXPIRED_MESSAGE, retry_count=F('retry_count') + 1)

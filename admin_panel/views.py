@@ -104,6 +104,11 @@ def _cleanup_product_dependencies(product_ids):
 
 
 _MAX_MONEY = Decimal('99999999.99')  # fits DecimalField(max_digits=10, decimal_places=2)
+MAX_STOCK = 1_000_000          # a dish's stock; the database column stops at about 2.1 billion
+MAX_PREP_MINUTES = 1440        # preparation time: at most one day
+from django.utils.translation import gettext_lazy as _lazy  # noqa: E402
+STOCK_RANGE_MESSAGE = _lazy('Stock must be a whole number between 0 and 1,000,000.')
+PREP_RANGE_MESSAGE = _lazy('Preparation time must be between 1 and 1,440 minutes.')
 
 
 def _parse_delivery_settings(data):
@@ -2231,7 +2236,11 @@ def add_product(request):
                 raise ValueError('Stock cannot be negative')
         except (ValueError, TypeError):
             return JsonResponse({'success': False, 'message': 'Invalid numeric values for category, preparation time, price, or stock'})
-        
+        if stock > MAX_STOCK:
+            return JsonResponse({'success': False, 'message': str(STOCK_RANGE_MESSAGE)})
+        if not 1 <= prep_time <= MAX_PREP_MINUTES:
+            return JsonResponse({'success': False, 'message': str(PREP_RANGE_MESSAGE)})
+
         # Get category objects with proper restaurant filtering
         if current_restaurant:
             if current_restaurant.is_main_restaurant:
@@ -2440,18 +2449,21 @@ def update_product(request, product_id):
                 return redirect('admin_panel:manage_products')
             product.price = _new_price
 
-        if request.POST.get('available_in_stock'):
+        for _field, _low, _high, _msg in (('available_in_stock', 0, MAX_STOCK, STOCK_RANGE_MESSAGE),
+                                          ('preparation_time', 1, MAX_PREP_MINUTES, PREP_RANGE_MESSAGE)):
+            if not request.POST.get(_field):
+                continue
             try:
-                product.available_in_stock = int(request.POST.get('available_in_stock'))
+                _val = int(request.POST.get(_field))
             except (ValueError, TypeError):
-                pass  # Keep existing stock if invalid
-        
-        if request.POST.get('preparation_time'):
-            try:
-                product.preparation_time = int(request.POST.get('preparation_time'))
-            except (ValueError, TypeError):
-                pass  # Keep existing prep time if invalid
-        
+                continue  # keep the existing value if it is not a number
+            if not _low <= _val <= _high:
+                if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                    return JsonResponse({'success': False, 'message': str(_msg)})
+                messages.error(request, str(_msg))
+                return redirect('admin_panel:manage_products')
+            setattr(product, _field, _val)
+
         if request.POST.get('station'):
             if request.POST.get('station') not in _valid_stations():
                 _msg = 'Invalid station selected'
@@ -5020,9 +5032,9 @@ def import_products_csv(request):
                     'main_category': main_category,
                     'sub_category': sub_category,
                     'price': price_decimal,
-                    'available_in_stock': max(0, int(row.get('available_in_stock', 0) or 0)),
+                    'available_in_stock': min(MAX_STOCK, max(0, int(row.get('available_in_stock', 0) or 0))),
                     'is_available': str(row.get('is_available', 'true')).lower() in ['true', '1', 'yes', 'available'],
-                    'preparation_time': max(1, int(row.get('preparation_time', 15) or 15)),
+                    'preparation_time': min(MAX_PREP_MINUTES, max(1, int(row.get('preparation_time', 15) or 15))),
                     'station': station,
                 }
                 
@@ -5264,15 +5276,22 @@ def import_products_excel(request):
                                 )
                                 messages.info(request, f"Created sub category '{sub_category_name}' under '{main_category_name}'.")
                     
-                    # Prepare product data
+                    # Prepare product data. A column the sheet does not have gives the default
+                    # (it used to read column 0, the product name: int('Mandazi') failed every row).
+                    def _cell(key, default):
+                        if key not in col_mapping:
+                            return default
+                        value = row[col_mapping[key]]
+                        return default if value is None or str(value).strip() == '' else value
+
                     product_data = {
                         'name': name,
-                        'description': str(row[col_mapping.get('description', 0)] or '').strip(),
+                        'description': str(_cell('description', '')).strip(),
                         'main_category': main_category,
                         'sub_category': sub_category,
                         'price': price_decimal,
-                        'available_in_stock': max(0, int(row[col_mapping.get('available_in_stock', 0)] or 0)),
-                        'preparation_time': max(1, int(row[col_mapping.get('preparation_time', 0)] or 15)),
+                        'available_in_stock': min(MAX_STOCK, max(0, int(float(_cell('available_in_stock', 0))))),
+                        'preparation_time': min(MAX_PREP_MINUTES, max(1, int(float(_cell('preparation_time', 15))))),
                     }
                     
                     # Handle availability
@@ -5718,12 +5737,20 @@ def export_products_pdf(request):
         products = Product.objects.all().select_related('main_category', 'sub_category')
         restaurant_name = "All Restaurants"
     else:
-        products = Product.objects.filter(
-            Q(main_category__owner=request.user) |
-            Q(main_category__restaurant__main_owner=request.user) |
-            Q(main_category__restaurant__branch_owner=request.user)
-        ).select_related('main_category', 'sub_category').distinct()
-        restaurant_name = request.user.restaurant_name or "Restaurant"
+        restaurant_context = get_restaurant_context(request.user, request.session.get('selected_restaurant_id'), request)
+        current_restaurant = restaurant_context['current_restaurant']
+        if restaurant_context['view_all_restaurants']:
+            scope = Q(main_category__restaurant__in=restaurant_context['accessible_restaurants'])
+        elif current_restaurant:
+            scope = Q(main_category__restaurant=current_restaurant)
+        else:
+            scope = None
+        products = (Product.objects.filter(scope) if scope is not None else Product.objects.none())
+        if request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner():
+            # older categories saved by owner only (no restaurant), as before
+            products = products | Product.objects.filter(main_category__owner=request.user)
+        products = products.select_related('main_category', 'sub_category').distinct()
+        restaurant_name = (current_restaurant.name if current_restaurant else None) or request.user.get_restaurant_name() or "Restaurant"
     
     # Create response
     response = HttpResponse(content_type='application/pdf')

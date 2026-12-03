@@ -7,6 +7,7 @@ import {
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import NetInfo from '@react-native-community/netinfo';
+import { isOnlineState } from '../../utils/network';
 import { useAuthStore } from '../../store/useAuthStore';
 import {
   apiMyAssignments,
@@ -51,7 +52,7 @@ export default function RiderDashboardScreen() {
     try {
       const net = await NetInfo.fetch();
       if (!mountedRef.current) return;
-      if (!net.isConnected) {
+      if (!isOnlineState(net)) {
         setIsOffline(true);
         try {
           const cached = await getCachedAssignments();
@@ -80,7 +81,7 @@ export default function RiderDashboardScreen() {
 
   const handleToggleAvail = async () => {
     const net = await NetInfo.fetch();
-    if (!net.isConnected) { setSnack('No internet — connect to update availability'); return; }
+    if (!isOnlineState(net)) { setSnack('No internet — connect to update availability'); return; }
     if (!mountedRef.current) return;
     setTogglingAvail(true);
     try {

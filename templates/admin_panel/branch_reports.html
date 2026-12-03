@@ -339,6 +339,18 @@
         </div>
     </div>
 </div>
+<!-- Branch chart modal -->
+<div class="modal fade" id="branchChartModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fas fa-chart-bar"></i> <span id="branchChartTitle"></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body"><div style="height: 320px;"><canvas id="branchChartCanvas"></canvas></div></div>
+        </div>
+    </div>
+</div>
 {{ chart_labels|json_script:"chart-labels" }}
 {{ chart_data|json_script:"chart-data" }}
 {% endblock %}
@@ -346,7 +358,7 @@
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 {% translate "Total Revenue" as t_total_revenue %}
-{% translate "Branch chart feature coming soon for branch ID:" as t_chart_soon %}
+{% translate "Daily sales" as t_daily_sales %}{% translate "Could not load the chart. Please try again." as t_chart_error %}
 <script>
 // Currency symbol for JavaScript
 const CURRENCY_SYMBOL = '{% currency_symbol %}';
@@ -396,8 +408,13 @@ $(document).ready(function() {
         }
     });
 
-    // Auto-submit form when dates change
-    $('#date_from, #date_to, #report_type').change(function() {
+    // Auto-submit form when dates change (typing a date means a custom period)
+    $('#date_from, #date_to').change(function() {
+        $('#report_type').val('custom');
+        $('#filterForm').submit();
+    });
+    $('#report_type').change(function() {
+        if ($(this).val() !== 'custom') { $('#date_from, #date_to').val(''); }
         $('#filterForm').submit();
     });
 });
@@ -419,9 +436,25 @@ function printReport() {
     window.print();
 }
 
+// Branch chart: one branch's daily sales for the period on screen
+let branchChart = null;
 function viewBranchChart(branchId) {
-    // Implementation for individual branch chart modal
-    alert("{{ t_chart_soon|escapejs }}" + ' ' + branchId);
+    const params = new URLSearchParams({date_from: $('#date_from').val() || '', date_to: $('#date_to').val() || ''});
+    $.get(`/admin-panel/branch-reports/${branchId}/chart/?` + params.toString(), function(d) {
+        if (!d.success) { alert(d.message || "{{ t_chart_error|escapejs }}"); return; }
+        $('#branchChartTitle').text(d.branch);
+        $('#branchChartModal').modal('show');
+        if (branchChart) { branchChart.destroy(); }
+        branchChart = new Chart(document.getElementById('branchChartCanvas').getContext('2d'), {
+            type: 'bar',
+            data: {labels: d.labels, datasets: [{label: "{{ t_daily_sales|escapejs }}", data: d.revenue,
+                   backgroundColor: 'rgba(54, 162, 235, 0.6)', borderColor: 'rgb(54, 162, 235)', borderWidth: 1}]},
+            options: {responsive: true, maintainAspectRatio: false, plugins: {legend: {display: false}},
+                      scales: {y: {beginAtZero: true, ticks: {callback: v => CURRENCY_SYMBOL + v.toLocaleString()}}}}
+        });
+    }).fail(function(xhr) {
+        alert((xhr.responseJSON && xhr.responseJSON.message) || "{{ t_chart_error|escapejs }}");
+    });
 }
 </script>
 {% endblock %}

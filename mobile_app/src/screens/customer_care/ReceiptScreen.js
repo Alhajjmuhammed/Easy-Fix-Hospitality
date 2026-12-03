@@ -12,6 +12,7 @@ import {
   useTheme,
 } from 'react-native-paper';
 import NetInfo from '@react-native-community/netinfo';
+import { isOnlineState } from '../../utils/network';
 import { apiPaymentReceipt, apiReprintReceipt } from '../../api/payments';
 import { useCurrency } from '../../hooks/useCurrency';
 import { buildReceiptText, shareOnWhatsApp } from '../../utils/shareReceipt';
@@ -39,7 +40,7 @@ export default function ReceiptScreen({ route }) {
   const fetchReceipt = useCallback(async () => {
     try {
       const net = await NetInfo.fetch();
-      if (!net.isConnected) {
+      if (!isOnlineState(net)) {
         setIsOffline(true);
         return;
       }
@@ -59,7 +60,7 @@ export default function ReceiptScreen({ route }) {
     if (prefersPhonePrinter()) { handleLocalPrint(); return; }
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!net.isConnected) { setSnack('No internet — connect to reprint'); return; }
+    if (!isOnlineState(net)) { setSnack('No internet — connect to reprint'); return; }
     setReprinting(true);
     try {
       await apiReprintReceipt(paymentId);

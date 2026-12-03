@@ -1,0 +1,63 @@
+{% load i18n %}<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE|default:'en' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% translate "Invoice" %} {{ payment.invoice_number }}</title>
+<style>
+    body { font-family: Arial, Helvetica, sans-serif; color: #222; margin: 0; padding: 24px; background: #f4f5f7; }
+    .sheet { max-width: 720px; margin: 0 auto; background: #fff; padding: 32px; border: 1px solid #ddd; }
+    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+    h1 { margin: 0 0 4px; font-size: 22px; }
+    .muted { color: #666; font-size: 13px; }
+    .paid { display: inline-block; border: 2px solid #1e8e3e; color: #1e8e3e; padding: 4px 12px; font-weight: bold; letter-spacing: 2px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 24px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; font-size: 14px; }
+    td.num, th.num { text-align: right; }
+    .total td { font-weight: bold; font-size: 16px; border-top: 2px solid #222; }
+    .actions { max-width: 720px; margin: 0 auto 12px; text-align: right; }
+    button { padding: 8px 16px; font-size: 14px; cursor: pointer; }
+    @media print { body { background: #fff; padding: 0; } .sheet { border: 0; } .actions { display: none; } }
+</style>
+</head>
+<body>
+<div class="actions"><button type="button" onclick="window.print()">{% translate "Print" %}</button></div>
+<div class="sheet">
+    <div class="head">
+        <div>
+            <h1>Easy Fix Hospitality</h1>
+            <div class="muted">{% translate "Invoice / receipt" %}</div>
+        </div>
+        <div style="text-align:right">
+            <div><strong>{{ payment.invoice_number }}</strong></div>
+            <div class="muted">{{ payment.paid_on|date:"d M Y" }}</div>
+            <div style="margin-top:8px"><span class="paid">{% translate "PAID" %}</span></div>
+        </div>
+    </div>
+
+    <div style="margin-top:24px">
+        <div class="muted">{% translate "Billed to" %}</div>
+        <div><strong>{{ name }}</strong></div>
+        <div>{{ owner.get_full_name|default:owner.username }}</div>
+        {% if owner.email %}<div class="muted">{{ owner.email }}</div>{% endif %}
+    </div>
+
+    <table>
+        <thead><tr><th>{% translate "Description" %}</th><th class="num">{% translate "Amount" %}</th></tr></thead>
+        <tbody>
+            <tr>
+                <td>{% blocktranslate count months=payment.months %}Easy Fix subscription ({{ months }} month){% plural %}Easy Fix subscription ({{ months }} months){% endblocktranslate %} &middot; {{ sub.get_subscription_plan_display }}<br>
+                    <span class="muted">{{ payment.period_start|date:"d M Y" }} &ndash; {{ payment.period_end|date:"d M Y" }}</span></td>
+                <td class="num">{{ payment.currency }} {{ payment.amount }}</td>
+            </tr>
+            <tr class="total"><td>{% translate "Total paid" %}</td><td class="num">{{ payment.currency }} {{ payment.amount }}</td></tr>
+        </tbody>
+    </table>
+
+    <p class="muted" style="margin-top:24px">
+        {% translate "Paid by" %}: {{ payment.get_method_display }}{% if payment.reference %} &middot; {% translate "Reference" %}: {{ payment.reference }}{% endif %}
+    </p>
+    <p class="muted">{% translate "Thank you for using Easy Fix Hospitality." %}</p>
+</div>
+</body>
+</html>

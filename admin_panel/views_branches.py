@@ -693,107 +693,24 @@ def set_view_all_restaurants(request):
     })
 
 
+PLAN_CHANGE_MESSAGE = ('Plans are changed by Easy Fix. Please contact the system administrator '
+                       'to move between the Single and Pro plans.')
+
+
 @login_required
 @require_POST
 def upgrade_to_pro(request):
-    """Upgrade restaurant to PRO subscription plan"""
-    if not request.user.is_main_owner():
-        return JsonResponse({'success': False, 'error': 'Only main owners can upgrade subscription plans.'})
-    
-    try:
-        # Get main restaurant
-        main_restaurant = Restaurant.objects.filter(main_owner=request.user, is_main_restaurant=True).first()
-        
-        if not main_restaurant:
-            # Legacy user upgrading from SINGLE to PRO - need to create Restaurant record
-            import uuid
-            
-            # Get user's restaurant info from User model (legacy)
-            restaurant_name = request.user.restaurant_name or f"{request.user.get_full_name()}'s Restaurant"
-            restaurant_desc = request.user.restaurant_description or ""
-            
-            # Create main restaurant record
-            main_restaurant = Restaurant.objects.create(
-                name=restaurant_name,
-                description=restaurant_desc,
-                address=request.user.address or "No address provided",
-                main_owner=request.user,
-                branch_owner=request.user,
-                is_main_restaurant=True,
-                subscription_plan='PRO',  # Create as PRO directly
-                qr_code=request.user.restaurant_qr_code or f"REST-{uuid.uuid4().hex[:12].upper()}",
-                tax_rate=request.user.tax_rate,
-                auto_print_kot=request.user.auto_print_kot,
-                auto_print_bot=request.user.auto_print_bot,
-                kitchen_printer_name=request.user.kitchen_printer_name,
-                bar_printer_name=request.user.bar_printer_name,
-                receipt_printer_name=request.user.receipt_printer_name,
-            )
-            
-            return JsonResponse({
-                'success': True, 
-                'message': f'Successfully upgraded {main_restaurant.name} to PRO plan! You can now create unlimited branches and manage your restaurant network.',
-                'new_plan': 'Pro Plan (Multi-Branch)',
-                'first_time_upgrade': True
-            })
-        
-        if main_restaurant.subscription_plan == 'PRO':
-            return JsonResponse({'success': False, 'error': 'Already on PRO plan.'})
-        
-        # Upgrade to PRO
-        if main_restaurant.upgrade_to_pro():
-            return JsonResponse({
-                'success': True, 
-                'message': f'Successfully upgraded {main_restaurant.name} to PRO plan! You can now create unlimited branches.',
-                'new_plan': 'Pro Plan (Multi-Branch)'
-            })
-        else:
-            return JsonResponse({'success': False, 'error': 'Failed to upgrade subscription plan.'})
-            
-    except Exception as e:
-        logger.error(f'Error upgrading subscription: {str(e)}')
-        return JsonResponse({'success': False, 'error': 'Error upgrading subscription. Please try again.'})
+    """Owners can no longer change their own plan (Dec 2026): the system admin does it."""
+    from django.utils.translation import gettext as _t
+    return JsonResponse({'success': False, 'error': _t(PLAN_CHANGE_MESSAGE)}, status=403)
 
 
 @login_required
 @require_POST
 def downgrade_to_single(request):
-    """Downgrade restaurant to SINGLE subscription plan"""
-    if not request.user.is_main_owner():
-        return JsonResponse({'success': False, 'error': 'Only main owners can change subscription plans.'})
-    
-    try:
-        # Get main restaurant
-        main_restaurant = Restaurant.objects.filter(main_owner=request.user, is_main_restaurant=True).first()
-        
-        if not main_restaurant:
-            return JsonResponse({'success': False, 'error': 'No main restaurant found.'})
-        
-        if main_restaurant.subscription_plan == 'SINGLE':
-            return JsonResponse({'success': False, 'error': 'Already on SINGLE plan.'})
-        
-        # Check if any branches exist
-        if main_restaurant.branches.exists():
-            branch_count = main_restaurant.branches.count()
-            return JsonResponse({
-                'success': False, 
-                'error': f'Cannot downgrade to SINGLE plan while {branch_count} branch(es) exist. Please delete all branches first.'
-            })
-        
-        # Downgrade to SINGLE
-        if main_restaurant.downgrade_to_single():
-            return JsonResponse({
-                'success': True, 
-                'message': f'Successfully downgraded {main_restaurant.name} to SINGLE plan.',
-                'new_plan': 'Single Restaurant'
-            })
-        else:
-            return JsonResponse({'success': False, 'error': 'Failed to downgrade subscription plan.'})
-            
-    except Exception as e:
-        logger.error(f'Error downgrading subscription: {str(e)}')
-        return JsonResponse({'success': False, 'error': 'Error downgrading subscription. Please try again.'})
-
+    """Owners can no longer change their own plan (Dec 2026): the system admin does it."""
+    from django.utils.translation import gettext as _t
+    return JsonResponse({'success': False, 'error': _t(PLAN_CHANGE_MESSAGE)}, status=403)
 
 @login_required 
 def setup_main_restaurant(request):
