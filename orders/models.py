@@ -226,6 +226,18 @@ class Order(models.Model):
             self.table_info.is_available = False
             self.table_info.save(update_fields=['is_available'])
 
+    def reopen_for_new_items(self):
+        """New items were added. An order that was already ready/served goes back to
+        'confirmed', so the kitchen and bar see it again — the new items used to stay hidden
+        under 'served' (the station screens only list pending to ready). Returns True if reopened."""
+        if self.status not in ('ready', 'served'):
+            return False
+        self.status = 'confirmed'
+        self.ready_at = None
+        self.served_at = None
+        self.save(update_fields=['status', 'ready_at', 'served_at'])
+        return True
+
     def release_table(self):
         """Release the table when order is completed or cancelled"""
         if not self.table_info:

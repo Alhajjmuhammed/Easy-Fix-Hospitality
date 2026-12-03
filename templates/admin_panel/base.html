@@ -754,6 +754,12 @@
                         <span>{% translate "Payments" %}</span>
                     </a>
                     {% endif %}
+                    {% if 'manage_orders' in feats %}
+                    <a class="nav-link {% if request.resolver_match.url_name == 'open_orders' %}active{% endif %}" href="{% url 'admin_panel:open_orders' %}" data-tooltip="{% translate 'Open Orders' %}">
+                        <i class="fas fa-hourglass-half"></i>
+                        <span>{% translate "Open Orders" %}</span>
+                    </a>
+                    {% endif %}
 
                     <!-- Reports -->
                     {% if 'view_reports' in feats %}

@@ -21,7 +21,7 @@ import { useSyncStore } from '../../store/useSyncStore';
 import { apiPlaceOrder, apiAddItemsToOrder, apiStaffMealStaff } from '../../api/orders';
 import { usePrinterStore } from '../../store/usePrinterStore';
 import { printOrderTicket } from '../../utils/printer';
-import { saveOfflineOrder, cacheOrders, markOfflineOrderLocallyPrinted } from '../../database/operations';
+import { saveOfflineOrder, cacheOrders, markOfflineOrderLocallyPrinted, updateTableAvailability } from '../../database/operations';
 import { isOnline, isNetworkError } from '../../utils/network';
 import { useCurrency } from '../../hooks/useCurrency';
 import { checkoutTotals } from '../../utils/checkoutTotals';
@@ -180,6 +180,12 @@ export default function PlaceOrderScreen({ navigation }) {
           ...(isAddingToExisting ? { existing_order_id: existingOrderId } : {}),
         });
         await refreshPendingCount();
+        // Mark the table busy on this phone now (the server does it when the order syncs):
+        // the table list used to show it free until then. Not for a staff meal (never holds a
+        // table) or items added to an order that already holds it.
+        if (!isRemote && tableId && !staffMealActive && !isAddingToExisting) {
+          updateTableAvailability(tableId, false).catch(() => {});
+        }
 
         // Print draft ticket from cart data (new items only).
         // Station is included so tickets split by station (KOT/BOT) exactly

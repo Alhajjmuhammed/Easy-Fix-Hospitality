@@ -4,6 +4,7 @@ from . import views
 from . import views_branches
 from . import views_main_owner
 from . import views_permissions
+from . import views_open_orders
 
 app_name = 'admin_panel'
 
@@ -39,6 +40,8 @@ urlpatterns = [
     path('users/', views.manage_users, name='manage_users'),
     path('products/', views.manage_products, name='manage_products'),
     path('orders/', views.manage_orders, name='manage_orders'),
+    path('orders/open/', views_open_orders.open_orders, name='open_orders'),
+    path('orders/open/cancel/', views_open_orders.cancel_open_orders, name='cancel_open_orders'),
     path('tables/', views.manage_tables, name='manage_tables'),
     path('categories/', views.manage_categories, name='manage_categories'),
     

@@ -1,0 +1,176 @@
+{% extends 'admin_panel/base.html' %}
+{% load i18n %}
+{% load restaurant_tags %}
+
+{% block title %}{% translate "Open Orders" %}{% endblock %}
+{% block page_title %}{% translate "Open Orders" %}{% endblock %}
+{% block page_description %}{% translate "Orders from before today that were never paid or cancelled" %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="p-3 mb-3 rounded border border-warning-subtle bg-warning-subtle">
+        {% if total_count %}
+        <strong>{% blocktranslate count n=total_count %}{{ n }} order from before today is still open.{% plural %}{{ n }} orders from before today are still open.{% endblocktranslate %}</strong>
+        {% if tables_held %}{% blocktranslate count n=tables_held %}They keep {{ n }} table occupied.{% plural %}They keep {{ n }} tables occupied.{% endblocktranslate %}{% endif %}
+        <div class="small mt-1">{% translate "Pay the orders that were paid (Payments page), and cancel the ones that were never served or paid. A table is free again when it has no open order." %}</div>
+        {% else %}
+        <strong>{% translate "No open orders from before today. All tables are clear." %}</strong>
+        {% endif %}
+    </div>
+
+    {% if rows %}
+    <div class="card">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h5 class="mb-0"><i class="bi bi-hourglass-split"></i> {% translate "Open Orders" %}
+                <span class="badge bg-warning text-dark">{{ total_count }}</span></h5>
+            <div class="d-flex flex-wrap gap-2">
+                {% if can_pay %}
+                <a class="btn btn-success" href="{% url 'orders:customer_care_payments' %}?period=all&status=unpaid">
+                    <i class="bi bi-cash-stack"></i> {% translate "Pay on the Payments page" %}
+                </a>
+                {% endif %}
+                {% if can_cancel %}
+                <button type="button" class="btn btn-outline-danger" id="cancelSelectedBtn" disabled onclick="openCancel()">
+                    <i class="bi bi-x-circle"></i> {% translate "Cancel selected" %}
+                    <span class="badge bg-danger ms-1" id="cancelCount">0</span>
+                </button>
+                {% endif %}
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            {% if can_cancel %}<th style="width:36px"><input type="checkbox" class="form-check-input" id="pickAll" aria-label="{% translate "Select all" %}"></th>{% endif %}
+                            <th>{% translate "Order #" %}</th>
+                            <th>{% translate "Date" %}</th>
+                            <th>{% translate "Table" %}</th>
+                            <th>{% translate "Taken by" %}</th>
+                            <th>{% translate "Status" %}</th>
+                            <th class="text-end">{% translate "Total" %}</th>
+                            <th class="text-end">{% translate "Paid" %}</th>
+                            <th class="text-end">{% translate "Balance" %}</th>
+                            <th>{% translate "Actions" %}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in rows %}
+                        <tr>
+                            {% if can_cancel %}<td>{% if r.cancellable %}<input type="checkbox" class="form-check-input pick" value="{{ r.order.id }}" aria-label="{% translate "Select" %} {{ r.order.order_number }}">{% endif %}</td>{% endif %}
+                            <td><strong>{{ r.order.order_number }}</strong></td>
+                            <td>{{ r.order.created_at|date:"d M Y, H:i" }}<br>
+                                <small class="text-danger">{% blocktranslate count n=r.age_days %}{{ n }} day ago{% plural %}{{ n }} days ago{% endblocktranslate %}</small></td>
+                            <td>{% if r.order.table_info %}{{ r.order.table_info.tbl_no }}{% else %}{% translate r.order.get_order_type_display %}{% endif %}</td>
+                            <td>{{ r.order.ordered_by.get_full_name|default:r.order.ordered_by.username }}</td>
+                            <td><span class="badge bg-secondary">{% translate r.order.get_status_display %}</span>
+                                {% if r.order.payment_status == 'partial' %}<span class="badge bg-warning text-dark">{% translate "Partial" %}</span>{% endif %}</td>
+                            <td class="text-end">{% currency_symbol %}{{ r.order.total_amount|floatformat:2 }}</td>
+                            <td class="text-end">{% currency_symbol %}{{ r.paid|floatformat:2 }}</td>
+                            <td class="text-end fw-bold">{% currency_symbol %}{{ r.balance|floatformat:2 }}</td>
+                            <td>
+                                {% if can_pay %}
+                                <a class="btn btn-sm btn-success" href="{% url 'orders:customer_care_payments' %}?period=custom&from_date={{ r.day_iso }}&to_date={{ r.day_iso }}">
+                                    <i class="bi bi-cash"></i> {% translate "Pay" %}</a>
+                                {% endif %}
+                                {% if not r.cancellable %}<div class="small text-muted mt-1">{% translate "Part paid: pay the rest" %}</div>{% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if page_obj.paginator.num_pages > 1 %}
+            <nav class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2" aria-label="{% translate "Pages" %}">
+                <small class="text-muted">{% blocktranslate with a=page_obj.start_index b=page_obj.end_index n=page_obj.paginator.count %}Showing {{ a }}–{{ b }} of {{ n }} orders{% endblocktranslate %}</small>
+                <ul class="pagination pagination-sm mb-0">
+                    {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.previous_page_number }}">&laquo; {% translate "Previous" %}</a></li>{% endif %}
+                    <li class="page-item disabled"><span class="page-link">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span></li>
+                    {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.next_page_number }}">{% translate "Next" %} &raquo;</a></li>{% endif %}
+                </ul>
+            </nav>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+{% if can_cancel and rows %}
+<div class="modal fade" id="cancelModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title"><i class="bi bi-x-circle"></i> {% translate "Cancel selected orders" %}</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{% translate "Close" %}"></button>
+            </div>
+            <div class="modal-body">
+                <p><strong id="cancelModalCount">0</strong> {% translate "order(s) will be cancelled: not paid, not counted in sales, stock given back, tables freed." %}</p>
+                <label for="cancelReason" class="form-label">{% translate "Reason" %} *</label>
+                <input type="text" class="form-control" id="cancelReason" maxlength="200" placeholder="{% translate "e.g. never served, customer left, test order" %}">
+                <div class="invalid-feedback">{% translate "Cancellation reason is required." %}</div>
+                <div class="text-danger small mt-2" id="cancelError" hidden></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">{% translate "Back" %}</button>
+                <button type="button" class="btn btn-danger" id="cancelSubmitBtn" onclick="submitCancel()">{% translate "Cancel orders" %}</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    const picked = () => Array.from(document.querySelectorAll('.pick:checked'));
+    function refresh() {
+        const btn = document.getElementById('cancelSelectedBtn');
+        if (!btn) return;
+        const n = picked().length;
+        btn.disabled = n === 0;
+        document.getElementById('cancelCount').textContent = n;
+        const all = document.querySelectorAll('.pick');
+        const box = document.getElementById('pickAll');
+        if (box) { box.checked = all.length > 0 && n === all.length; box.indeterminate = n > 0 && n < all.length; }
+    }
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('.pick').forEach((b) => b.addEventListener('change', refresh));
+        const box = document.getElementById('pickAll');
+        if (box) box.addEventListener('change', () => { document.querySelectorAll('.pick').forEach((b) => { b.checked = box.checked; }); refresh(); });
+        const r = document.getElementById('cancelReason');
+        if (r) r.addEventListener('input', () => r.classList.remove('is-invalid'));
+    });
+    window.openCancel = function () {
+        if (!picked().length) return;
+        document.getElementById('cancelModalCount').textContent = picked().length;
+        document.getElementById('cancelReason').value = '';
+        document.getElementById('cancelError').hidden = true;
+        document.getElementById('cancelSubmitBtn').disabled = false;
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('cancelModal')).show();
+    };
+    window.submitCancel = function () {
+        const reason = document.getElementById('cancelReason');
+        if (!reason.value.trim()) { reason.classList.add('is-invalid'); reason.focus(); return; }
+        const btn = document.getElementById('cancelSubmitBtn');
+        if (btn.disabled) return;                  // already sending
+        btn.disabled = true;
+        const err = document.getElementById('cancelError');
+        fetch('{% url "admin_panel:cancel_open_orders" %}', {
+            method: 'POST',
+            headers: { 'X-CSRFToken': '{{ csrf_token }}', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ order_ids: picked().map((b) => parseInt(b.value, 10)), reason: reason.value.trim() }),
+        })
+        .then((r) => r.json())
+        .then((d) => {
+            if (d.success && !(d.refused || []).length) { window.location.reload(); return; }
+            err.textContent = d.message + ((d.refused || []).length ? ' ' + d.refused.map((x) => (x.order_number || x.id) + ': ' + x.message).join('; ') : '');
+            err.hidden = false;
+            btn.disabled = false;
+            if (d.success) setTimeout(() => window.location.reload(), 4000);
+        })
+        .catch(() => { err.textContent = '{{ _("Connection error. Please try again.")|escapejs }}'; err.hidden = false; btn.disabled = false; });
+    };
+})();
+</script>
+{% endblock %}

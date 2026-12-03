@@ -2217,10 +2217,11 @@ def confirm_order(request, order_id):
         order.confirmed_at = timezone.now()
         order.save(update_fields=['status', 'confirmed_by', 'confirmed_at'])
 
-        # Mark table as occupied when order is confirmed (delivery/pickup have no table)
-        if order.table_info and not order.is_staff_meal:   # a staff meal never holds the table
-            order.table_info.is_available = False
-            order.table_info.save(update_fields=['is_available'])
+        # Mark table as occupied when order is confirmed (delivery/pickup have no table) — only
+        # while the order still holds it: a pay-first order is already paid (table freed), and
+        # confirming it used to lock the table with no open order on it. A staff meal never holds it.
+        if order.table_info and order.is_table_occupying():
+            order.occupy_table()
             table_msg = f' Table {order.table_info.tbl_no} is now occupied.'
         else:
             table_msg = ''
@@ -2966,23 +2967,34 @@ def customer_care_payments(request):
         (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner=owner) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner=owner)) |
         (Q(order_type__in=['delivery', 'pickup'], ordered_by__owner__in=managed_owner_ids(owner)) | Q(order_type__in=['delivery', 'pickup'], restaurant_owner__in=managed_owner_ids(owner)))
     )
-    if period_filter == 'weekly':
-        # Start of week (Monday)
-        from datetime import timedelta as _td
-        days_since_monday = today_start.weekday()
-        week_start = today_start - _td(days=days_since_monday)
-        orders = Order.objects.filter(
-            _oq_ccp,
-            created_at__gte=week_start
-        )
-    else:  # today
-        from datetime import timedelta as _td
-        today_end = today_start + _td(days=1)
-        orders = Order.objects.filter(
-            _oq_ccp,
-            created_at__gte=today_start,
-            created_at__lt=today_end
-        )
+    # Same periods as the sales report: Today, Weekly (last 7 days), Monthly, Yearly,
+    # All Time, Custom Range (From / To dates, local days)
+    from datetime import timedelta as _td, datetime as _dt
+    if period_filter not in ('today', 'weekly', 'monthly', 'yearly', 'all', 'custom'):
+        period_filter = 'today'
+    _today = today_start.date()
+    _day = lambda d: timezone.make_aware(_dt.combine(d, _dt.min.time()))
+    orders = Order.objects.filter(_oq_ccp)
+    if period_filter == 'today':
+        orders = orders.filter(created_at__gte=_day(_today), created_at__lt=_day(_today + _td(days=1)))
+    elif period_filter == 'weekly':
+        orders = orders.filter(created_at__gte=_day(_today - _td(days=6)))
+    elif period_filter == 'monthly':
+        orders = orders.filter(created_at__gte=_day(_today.replace(day=1)))
+    elif period_filter == 'yearly':
+        orders = orders.filter(created_at__gte=_day(_today.replace(month=1, day=1)))
+    from_date = request.GET.get('from_date', '') if period_filter in ('all', 'custom') else ''
+    to_date = request.GET.get('to_date', '') if period_filter in ('all', 'custom') else ''
+    if from_date:
+        try:
+            orders = orders.filter(created_at__gte=_day(_dt.strptime(from_date, '%Y-%m-%d').date()))
+        except (ValueError, TypeError):
+            from_date = ''
+    if to_date:
+        try:
+            orders = orders.filter(created_at__lt=_day(_dt.strptime(to_date, '%Y-%m-%d').date() + _td(days=1)))
+        except (ValueError, TypeError):
+            to_date = ''
     
     # Customer care sees only their own orders (unless they're owner/manager)
     if request.user.is_customer_care() and not (request.user.is_owner() or 
@@ -3014,8 +3026,13 @@ def customer_care_payments(request):
     tables = TableInfo.objects.filter(_tq_dash).distinct().order_by('tbl_no')
 
     from cashier.mobile_money import NOT_PAYABLE_STATUSES as _NOT_PAYABLE
+    # 50 orders a page: "All Time" can hold thousands of orders
+    from django.core.paginator import Paginator
+    page_obj = Paginator(orders, 50).get_page(request.GET.get('page'))
+    _keep = request.GET.copy()
+    _keep.pop('page', None)
     # Attach latest_payment to each order using prefetch cache (avoids queryset[-1])
-    orders_list = list(orders)
+    orders_list = list(page_obj.object_list)
     for order in orders_list:
         payments = list(order.payments.all())
         order.latest_payment = payments[-1] if payments else None
@@ -3044,6 +3061,11 @@ def customer_care_payments(request):
         'table_filter': table_filter,
         'status_filter': status_filter,
         'period_filter': period_filter,
+        'from_date': from_date,
+        'to_date': to_date,
+        'today_iso': today_start.date().isoformat(),
+        'page_obj': page_obj,
+        'page_query': _keep.urlencode(),
         'user': request.user,
         'is_customer_care': True,  # Flag to identify this is customer care interface
         # Owners and managers stay inside their own panel (menu on the left); customer care
@@ -4080,7 +4102,8 @@ def choose_order_action(request):
         
         # Get current user's active orders at this table (including orders they entered for CC)
         _mine_q = Q(ordered_by=request.user) | Q(entered_by=request.user)
-        customer_orders = active_orders.filter(_mine_q)
+        _day_start, _day_end = _local_day_range()          # "add to my order": today's orders only
+        customer_orders = active_orders.filter(_mine_q, created_at__gte=_day_start, created_at__lt=_day_end)
 
         # Get other customers' orders at this table
         other_orders_count = active_orders.exclude(_mine_q).count()
@@ -4155,12 +4178,15 @@ def add_to_existing_order(request):
             messages.error(request, 'Table not found.')
             return redirect('orders:select_table')
         
-        # Get customer's active orders at this table (include orders entered on behalf of CC)
+        # Get customer's active orders at this table (include orders entered on behalf of CC) —
+        # today's only, as in the app: items added to a days-old forgotten order showed on no list
+        _day_start, _day_end = _local_day_range()
         customer_orders = Order.objects.filter(
             Q(ordered_by=request.user) | Q(entered_by=request.user),
             table_info=table,
             status__in=['pending', 'confirmed', 'preparing', 'ready', 'served'],
-            payment_status__in=['unpaid', 'partial']
+            payment_status__in=['unpaid', 'partial'],
+            created_at__gte=_day_start, created_at__lt=_day_end,
         ).select_related('table_info').prefetch_related('order_items__product').order_by('-created_at')
         
         if not customer_orders.exists():
@@ -4207,11 +4233,13 @@ def handle_add_to_existing_order(request, order_id, cart):
     try:
         with transaction.atomic():
             # Get the order — accept orders placed by OR entered by this user
+            _day_start, _day_end = _local_day_range()       # today's open orders only (see above)
             order = Order.objects.select_for_update(of=('self',)).filter(
                 Q(ordered_by=request.user) | Q(entered_by=request.user),
                 id=order_id,
                 status__in=['pending', 'confirmed', 'preparing', 'ready', 'served'],
-                payment_status__in=['unpaid', 'partial']
+                payment_status__in=['unpaid', 'partial'],
+                created_at__gte=_day_start, created_at__lt=_day_end,
             ).get()
             
             order_number = order.order_number  # Store for later use
@@ -4288,6 +4316,7 @@ def handle_add_to_existing_order(request, order_id, cart):
             # Same formula and rounding as when the order was placed, for the new food subtotal
             order.total_amount = order.total_for_subtotal(_sub_before + total_added, tax_rate)
             order.save(update_fields=['total_amount'])
+            order.reopen_for_new_items()          # served/ready: back to the kitchen for the new items
 
             # Log the action
             log_security_event(

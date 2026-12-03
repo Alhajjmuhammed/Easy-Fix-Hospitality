@@ -152,8 +152,9 @@
     <!-- Tables Grid -->
     <div class="row" id="tablesContainer">
         {% for table in tables %}
+        {% if table.is_available and not table.open_count %}{% firstof "1" as tfree %}{% else %}{% firstof "" as tfree %}{% endif %}
         <div class="col-xxl-2 col-xl-3 col-lg-4 col-md-6 col-sm-6 mb-3" data-table-id="{{ table.id }}">
-            <div class="card table-card {% if table.is_available %}table-available{% else %}table-occupied{% endif %}">
+            <div class="card table-card {% if tfree %}table-available{% else %}table-occupied{% endif %}">
                 <div class="card-body text-center">
                     <div class="table-icon text-primary">
                         <i class="fas fa-chair"></i>
@@ -173,20 +174,23 @@
                         {% endif %}
                     </p>
                     <div class="mb-2">
-                        <span class="badge status-badge {% if table.is_available %}bg-success{% else %}bg-danger{% endif %}">
-                            {% if table.is_available %}{% translate "Available" %}{% else %}{% translate "Occupied" %}{% endif %}
+                        <span class="badge status-badge {% if tfree %}bg-success{% else %}bg-danger{% endif %}">
+                            {% if tfree %}{% translate "Available" %}{% else %}{% translate "Occupied" %}{% endif %}
                         </span>
+                        {% if table.open_count %}
+                        <div class="small text-danger mt-1">{% blocktranslate count n=table.open_count %}{{ n }} open order{% plural %}{{ n }} open orders{% endblocktranslate %}</div>
+                        {% endif %}
                     </div>
                     <div class="action-buttons">
                         <button type="button" class="btn btn-sm btn-outline-primary edit-table-btn" 
                                 data-table-id="{{ table.id }}" title="{% translate "Edit Table" %}">
                             <i class="fas fa-edit"></i>
                         </button>
-                        <button type="button" class="btn btn-sm btn-outline-{% if table.is_available %}warning{% else %}success{% endif %} toggle-status-btn"
+                        <button type="button" class="btn btn-sm btn-outline-{% if tfree %}warning{% else %}success{% endif %} toggle-status-btn"
                                 data-table-id="{{ table.id }}"
-                                data-is-available="{{ table.is_available|yesno:'true,false' }}"
-                                title="{% if table.is_available %}{% translate "Mark as Occupied" %}{% else %}{% translate "Mark as Available" %}{% endif %}">
-                            <i class="fas fa-{% if table.is_available %}lock{% else %}unlock{% endif %}"></i>
+                                data-is-available="{{ tfree|yesno:'true,false' }}"
+                                title="{% if tfree %}{% translate "Mark as Occupied" %}{% else %}{% translate "Mark as Available" %}{% endif %}">
+                            <i class="fas fa-{% if tfree %}lock{% else %}unlock{% endif %}"></i>
                         </button>
                         <button type="button" class="btn btn-sm btn-outline-danger delete-table-btn" 
                                 data-table-id="{{ table.id }}" title="{% translate "Delete Table" %}">

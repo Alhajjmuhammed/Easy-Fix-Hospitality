@@ -815,3 +815,71 @@ msgstr "Jumla ya kupokea"
 
 msgid "Each order is paid in full and gets its own receipt. If one order cannot be paid, nothing is charged."
 msgstr "Kila oda inalipwa yote na inapata risiti yake. Ikiwa oda moja haiwezi kulipwa, hakuna kinachotozwa."
+
+msgid "Pages"
+msgstr "Kurasa"
+
+msgid "Showing %(a)s–%(b)s of %(n)s orders"
+msgstr "Inaonyesha %(a)s–%(b)s kati ya oda %(n)s"
+
+msgid "Open Orders"
+msgstr "Oda Zilizo Wazi"
+
+msgid "Orders from before today that were never paid or cancelled"
+msgstr "Oda za kabla ya leo ambazo hazikulipwa wala kufutwa"
+
+msgid "%(n)s order from before today is still open."
+msgid_plural "%(n)s orders from before today are still open."
+msgstr[0] "Oda %(n)s ya kabla ya leo bado iko wazi."
+msgstr[1] "Oda %(n)s za kabla ya leo bado ziko wazi."
+
+msgid "They keep %(n)s table occupied."
+msgid_plural "They keep %(n)s tables occupied."
+msgstr[0] "Zinashikilia meza %(n)s."
+msgstr[1] "Zinashikilia meza %(n)s."
+
+msgid "Pay the orders that were paid (Payments page), and cancel the ones that were never served or paid. A table is free again when it has no open order."
+msgstr "Lipa oda zilizolipwa (ukurasa wa Malipo), na futa zile ambazo hazikuhudumiwa wala kulipwa. Meza inakuwa wazi tena isipokuwa na oda iliyo wazi."
+
+msgid "No open orders from before today. All tables are clear."
+msgstr "Hakuna oda zilizo wazi za kabla ya leo. Meza zote ziko sawa."
+
+msgid "Pay on the Payments page"
+msgstr "Lipa kwenye ukurasa wa Malipo"
+
+msgid "Cancel selected"
+msgstr "Futa zilizochaguliwa"
+
+msgid "Select all"
+msgstr "Chagua zote"
+
+msgid "Taken by"
+msgstr "Imechukuliwa na"
+
+msgid "%(n)s day ago"
+msgid_plural "%(n)s days ago"
+msgstr[0] "siku %(n)s zilizopita"
+msgstr[1] "siku %(n)s zilizopita"
+
+msgid "Part paid: pay the rest"
+msgstr "Imelipwa sehemu: lipa kilichobaki"
+
+msgid "Cancel selected orders"
+msgstr "Futa oda zilizochaguliwa"
+
+msgid "order(s) will be cancelled: not paid, not counted in sales, stock given back, tables freed."
+msgstr "oda zitafutwa: hazilipwi, hazihesabiwi kwenye mauzo, bidhaa zinarudishwa stoo, meza zinakuwa wazi."
+
+msgid "e.g. never served, customer left, test order"
+msgstr "mf. haikuhudumiwa, mteja aliondoka, oda ya majaribio"
+
+msgid "Cancellation reason is required."
+msgstr "Sababu ya kufuta inahitajika."
+
+msgid "Cancel orders"
+msgstr "Futa oda"
+
+msgid "%(n)s open order"
+msgid_plural "%(n)s open orders"
+msgstr[0] "oda %(n)s iliyo wazi"
+msgstr[1] "oda %(n)s zilizo wazi"

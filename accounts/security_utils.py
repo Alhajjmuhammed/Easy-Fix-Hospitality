@@ -109,9 +109,11 @@ def validate_session_table(session, restaurant=None):
     if not table_number:
         return None, None
     
-    # Sanitize table number (alphanumeric, hyphens, underscores only)
+    # Sanitize table number: what the admin allows when tables are made (letters, numbers,
+    # spaces, hyphens) plus underscores. Spaces used to be refused here, so on the website an
+    # order for a table like "ROOM 122" was silently not placed (85 live tables).
     import re
-    if not re.match(r'^[A-Za-z0-9\-_]+$', str(table_number)):
+    if not re.match(r'^[\w\- ]{1,50}$', str(table_number)) or not str(table_number).strip():
         logger.warning(f"Invalid table number format: {table_number}")
         _clear_table_session(session)
         return None, None

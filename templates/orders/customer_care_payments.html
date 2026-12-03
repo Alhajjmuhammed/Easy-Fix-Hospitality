@@ -106,10 +106,27 @@
             <form method="GET" class="row g-3">
                 <div class="col-6 col-md-3">
                     <label for="period" class="form-label">{% translate "Period" %}</label>
-                    <select name="period" id="period" class="form-select">
+                    {# Same periods as the sales report #}
+                    <select name="period" id="period" class="form-select" onchange="ccpToggleDates()">
                         <option value="today" {% if period_filter == 'today' %}selected{% endif %}>{% translate "Today" %}</option>
-                        <option value="weekly" {% if period_filter == 'weekly' %}selected{% endif %}>{% translate "This Week" %}</option>
+                        <option value="weekly" {% if period_filter == 'weekly' %}selected{% endif %}>{% translate "Weekly" %}</option>
+                        <option value="monthly" {% if period_filter == 'monthly' %}selected{% endif %}>{% translate "Monthly" %}</option>
+                        <option value="yearly" {% if period_filter == 'yearly' %}selected{% endif %}>{% translate "Yearly" %}</option>
+                        <option value="all" {% if period_filter == 'all' %}selected{% endif %}>{% translate "All Time" %}</option>
+                        <option value="custom" {% if period_filter == 'custom' %}selected{% endif %}>{% translate "Custom Range" %}</option>
                     </select>
+                </div>
+                <div class="col-6 col-md-3">
+                    <label for="from_date" class="form-label">{% translate "From Date" %}</label>
+                    <input type="date" class="form-control" id="from_date" name="from_date" value="{{ from_date }}"
+                           {% if period_filter != 'custom' and period_filter != 'all' %}disabled{% endif %}
+                           onchange="document.getElementById('period').value='custom'">
+                </div>
+                <div class="col-6 col-md-3">
+                    <label for="to_date" class="form-label">{% translate "To Date" %}</label>
+                    <input type="date" class="form-control" id="to_date" name="to_date" value="{{ to_date }}"
+                           {% if period_filter != 'custom' and period_filter != 'all' %}disabled{% endif %}
+                           onchange="document.getElementById('period').value='custom'">
                 </div>
                 <div class="col-6 col-md-3">
                     <label for="table" class="form-label">{% translate "Table Number" %}</label>
@@ -150,7 +167,7 @@
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h5 class="mb-0">
                         <i class="bi bi-receipt"></i> {% translate "Orders" %} 
-                        <span class="badge bg-primary">{{ orders|length }}</span>
+                        <span class="badge bg-primary">{{ page_obj.paginator.count }}</span>
                     </h5>
                     {% if bulk_pay %}
                     <button type="button" class="btn btn-success" id="bulkPayBtn" disabled onclick="openBulkPay()">
@@ -273,6 +290,20 @@
                                 </tbody>
                             </table>
                         </div>
+                        {% if page_obj.paginator.num_pages > 1 %}
+                        <nav class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3" aria-label="{% translate "Pages" %}">
+                            <small class="text-muted">{% blocktranslate with a=page_obj.start_index b=page_obj.end_index n=page_obj.paginator.count %}Showing {{ a }}–{{ b }} of {{ n }} orders{% endblocktranslate %}</small>
+                            <ul class="pagination pagination-sm mb-0">
+                                {% if page_obj.has_previous %}
+                                <li class="page-item"><a class="page-link" href="?{% if page_query %}{{ page_query }}&{% endif %}page={{ page_obj.previous_page_number }}">&laquo; {% translate "Previous" %}</a></li>
+                                {% endif %}
+                                <li class="page-item disabled"><span class="page-link">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span></li>
+                                {% if page_obj.has_next %}
+                                <li class="page-item"><a class="page-link" href="?{% if page_query %}{{ page_query }}&{% endif %}page={{ page_obj.next_page_number }}">{% translate "Next" %} &raquo;</a></li>
+                                {% endif %}
+                            </ul>
+                        </nav>
+                        {% endif %}
                     {% else %}
                         <div class="text-center py-5">
                             <i class="bi bi-inbox display-1 text-muted"></i>
@@ -487,6 +518,18 @@ let paymentModal;
 document.addEventListener('DOMContentLoaded', function() {
     paymentModal = new bootstrap.Modal(document.getElementById('paymentModal'));
 });
+
+// Period: From / To dates only for Custom Range and All Time (as in the sales report)
+function ccpToggleDates() {
+    const p = document.getElementById('period').value;
+    const on = p === 'custom' || p === 'all';
+    ['from_date', 'to_date'].forEach((id) => {
+        const el = document.getElementById(id);
+        el.disabled = !on;
+        if (!on) el.value = '';
+        else if (p === 'custom' && !el.value) el.value = '{{ today_iso }}';
+    });
+}
 
 // ---- Pay selected (owner panel): several orders, each paid in full, all or nothing ----
 function bulkPicked() { return Array.from(document.querySelectorAll('.bulk-pick:checked')); }

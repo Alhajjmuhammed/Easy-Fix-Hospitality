@@ -16,6 +16,7 @@ import {
   List,
 } from 'react-native-paper';
 import NetInfo from '@react-native-community/netinfo';
+import { useFocusEffect } from '@react-navigation/native';
 import { apiTables } from '../../api/tables';
 import { getTables, saveTables } from '../../database/operations';
 import { useCartStore } from '../../store/useCartStore';
@@ -46,14 +47,15 @@ export default function TableSelectionScreen({ navigation }) {
   // order while this screen is still in the stack) so its tables are never shown for the new one.
   // loadSeq drops a slower, older response that lands after a newer one.
   const loadSeq = useRef(0);
-  const loadTables = useCallback(async () => {
+  // silent: a refresh when the screen is shown again or pulled down (no spinner, no notices)
+  const loadTables = useCallback(async (silent = false) => {
     const seq = ++loadSeq.current;
     if (restaurantId === null || restaurantId === undefined) {
       // Restaurant being changed (Change Restaurant clears it) — nothing to load.
       if (mountedRef.current) setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const net = await NetInfo.fetch();
       if (!mountedRef.current || seq !== loadSeq.current) return;
@@ -66,13 +68,13 @@ export default function TableSelectionScreen({ navigation }) {
         const local = await getTables();
         if (!mountedRef.current) return;
         setTables(local);
-        setSnack('Offline – showing cached tables');
+        if (!silent) setSnack('Offline – showing cached tables');
       }
     } catch {
       const local = await getTables();
       if (!mountedRef.current || seq !== loadSeq.current) return;
       setTables(local);
-      setSnack('Could not refresh – showing cached data');
+      if (!silent) setSnack('Could not refresh – showing cached data');
     } finally {
       if (mountedRef.current && seq === loadSeq.current) setLoading(false);
     }
@@ -80,6 +82,20 @@ export default function TableSelectionScreen({ navigation }) {
 
   useEffect(() => {
     loadTables();
+  }, [loadTables]);
+
+  // The Order tab stays open in the background: refresh the tables every time it is shown
+  // again, so a table paid / taken elsewhere is right (it used to keep the first list).
+  const firstFocus = useRef(true);
+  useFocusEffect(useCallback(() => {
+    if (firstFocus.current) { firstFocus.current = false; return; }   // the load above covers the first show
+    loadTables(true);
+  }, [loadTables]));
+
+  const [pulling, setPulling] = useState(false);
+  const onPull = useCallback(async () => {
+    setPulling(true);
+    try { await loadTables(true); } finally { if (mountedRef.current) setPulling(false); }
   }, [loadTables]);
 
   const goToMenu = (table) => {
@@ -190,6 +206,8 @@ export default function TableSelectionScreen({ navigation }) {
         data={tables}
         keyExtractor={(item) => String(item.id)}
         numColumns={2}
+        refreshing={pulling}
+        onRefresh={onPull}
         contentContainerStyle={styles.list}
         renderItem={({ item }) => {
           const available = item.is_available;

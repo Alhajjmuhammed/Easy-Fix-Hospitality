@@ -1116,13 +1116,21 @@ def manage_tables(request):
                 Q(capacity__icontains=search_query)
             )
         
+        # Real state, as the order screens see it: a table is free only when its switch is on AND
+        # no open (unpaid) order is on it. The page used to show the switch alone ("Available"
+        # while an old open order still held the table).
+        from django.db.models import Count as _Count
+        tables = tables.annotate(open_count=_Count('orders', filter=Q(
+            orders__status__in=['pending', 'confirmed', 'preparing', 'ready', 'served'],
+            orders__payment_status__in=['unpaid', 'partial']), distinct=True))
+
         # Apply status filter
         if status_filter:
             if status_filter == 'available':
-                tables = tables.filter(is_available=True)
+                tables = tables.filter(is_available=True, open_count=0)
             elif status_filter == 'occupied':
-                tables = tables.filter(is_available=False)
-            
+                tables = tables.filter(Q(is_available=False) | Q(open_count__gt=0))
+
         # Custom sorting to handle T01, T02, T10, T011 properly — done in SQL
         # so the paginator can apply LIMIT/OFFSET without loading the full queryset.
         from django.db.models.functions import Length
@@ -3608,7 +3616,11 @@ def update_table(request):
                 if TableInfo.objects.filter(tbl_no=table_number).exclude(id=table_id).exists():
                     return JsonResponse({'success': False, 'message': 'Table number already exists'})
         
-        # Update table
+        # Update table. "Available" is refused while an open order holds it (same as the switch):
+        # the switch alone does not free a table that still has an unpaid order on it.
+        if is_available and not table.is_available and table.get_active_orders().exists():
+            return JsonResponse({'success': False, 'message':
+                f'Table {table.tbl_no} still has open orders. Pay or cancel them first (Operations → Open Orders).'})
         table.tbl_no = table_number
         table.capacity = int(capacity)
         table.is_available = is_available
@@ -3668,6 +3680,18 @@ def toggle_table_status(request):
             table.is_available = False
             message = f'Table {table.tbl_no} marked as occupied'
         elif action == 'free':
+            # An open (unpaid) order still holds the table: freeing only the switch left the
+            # table "occupied" on every order screen and it locked again. Say which orders.
+            open_orders = list(table.get_active_orders().order_by('created_at')[:5])
+            if open_orders:
+                from django.utils import timezone as _tz
+                names = ', '.join(f"#{o.order_number} ({_tz.localtime(o.created_at).strftime('%d %b')})"
+                                  for o in open_orders)
+                more = table.get_active_orders().count() - len(open_orders)
+                return JsonResponse({'success': False, 'open_orders': True, 'message':
+                    f'Table {table.tbl_no} still has open orders: {names}'
+                    + (f' and {more} more' if more > 0 else '')
+                    + '. Pay or cancel them first (Operations → Open Orders).'})
             table.is_available = True
             message = f'Table {table.tbl_no} marked as available'
         else:
