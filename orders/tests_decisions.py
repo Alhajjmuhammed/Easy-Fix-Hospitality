@@ -222,7 +222,8 @@ class SecondReviewTests(Base):
         self.client.force_login(self.main)
         r = self.client.post(f'/admin-panel/orders/delete/{o.id}/').json()
         self.assertFalse(r['success'])
-        self.assertIn('mobile money', r['message'])                         # refused for that reason
+        # refused (today's / paid orders are kept since Dec 2026; else the mobile money rule)
+        self.assertTrue('mobile money' in r['message'] or "can't be deleted" in r['message'], r)
         self.assertTrue(Order.objects.filter(pk=o.pk).exists())
         self.assertEqual(Payment.objects.filter(order=o).count(), 1)          # payment kept
         self.pk_.refresh_from_db()

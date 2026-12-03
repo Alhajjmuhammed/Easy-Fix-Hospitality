@@ -68,6 +68,23 @@ def _cleanup_order_dependencies(order_ids):
         pass
 
 
+def _delete_blocked_ids(order_ids):
+    """
+    Orders that must never be deleted (Dec 2026: a bulk delete of old orders also took the
+    newest orders at the top of the list, which the kitchen had already printed):
+    - today's orders: still being served, paid, or printed in the kitchen;
+    - orders with money on them (paid / part-paid / staff meal, or any payment not voided).
+    Old unwanted orders are cancelled instead (Open Orders page), which keeps the history.
+    """
+    from cashier.models import Payment
+    start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    blocked = set(Order.objects.filter(id__in=order_ids).filter(
+        Q(created_at__gte=start) | Q(payment_status__in=('paid', 'partial', 'staff_meal'))
+    ).values_list('id', flat=True))
+    blocked |= set(Payment.objects.filter(order_id__in=order_ids, is_voided=False).values_list('order_id', flat=True))
+    return blocked
+
+
 def _cleanup_product_dependencies(product_ids):
     """Nullify/delete all PROTECT FK references blocking product deletion on PostgreSQL."""
     if not product_ids:
@@ -4218,6 +4235,10 @@ def delete_order(request, order_id):
                     return JsonResponse({'success': False, 'message': 'No restaurant context found.'})
 
         order_number = order.order_number
+        if _delete_blocked_ids([order.id]):
+            from django.utils.translation import gettext as _t
+            return JsonResponse({'success': False, 'message': _t(
+                "This order can't be deleted: today's orders and paid orders are kept. Cancel it instead if it is not needed.")})
         if order.mobile_money_charges.exists():
             return JsonResponse({'success': False, 'message': 'This order has a mobile money payment record, which must be kept. Cancel the order instead of deleting it.'})
         _cleanup_order_dependencies([order.id])
@@ -4317,6 +4338,13 @@ def bulk_delete_orders(request):
         # Get order numbers and IDs for logging and cleanup
         order_numbers = list(orders_to_delete.values_list('order_number', flat=True))
         order_ids = list(orders_to_delete.values_list('id', flat=True))
+
+        _blocked = _delete_blocked_ids(order_ids)
+        if _blocked:
+            from django.utils.translation import gettext as _t
+            return JsonResponse({'success': False, 'blocked_ids': sorted(_blocked), 'error': _t(
+                "{n} of the selected orders can't be deleted: today's orders and paid orders are kept. "
+                "Untick them and try again, or cancel them instead.").format(n=len(_blocked))})
 
         from cashier.models_mobile_money import MobileMoneyCharge
         if MobileMoneyCharge.objects.filter(order_id__in=order_ids).exists():

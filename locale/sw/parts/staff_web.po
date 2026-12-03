@@ -898,3 +898,9 @@ msgstr "Hakuna oda leo kwa tawi hili"
 
 msgid "This order no longer exists (it may have been deleted). Please refresh the page."
 msgstr "Oda hii haipo tena (huenda imefutwa). Tafadhali onyesha upya ukurasa."
+
+msgid "This order can't be deleted: today's orders and paid orders are kept. Cancel it instead if it is not needed."
+msgstr "Oda hii haiwezi kufutwa: oda za leo na oda zilizolipwa zinahifadhiwa. Ighairi badala yake kama haihitajiki."
+
+msgid "{n} of the selected orders can't be deleted: today's orders and paid orders are kept. Untick them and try again, or cancel them instead."
+msgstr "Oda {n} kati ya ulizochagua haziwezi kufutwa: oda za leo na oda zilizolipwa zinahifadhiwa. Ziondolee alama ujaribu tena, au uzighairi badala yake."

@@ -230,3 +230,69 @@ class ConfirmDeletedOrderTests(Base):
         self.assertTrue(d['success'], d)
         o.refresh_from_db()
         self.assertEqual((o.status, o.confirmed_by_id), ('confirmed', self.M.id))
+
+
+class DeleteProtectionTests(Base):
+    """Today's orders and orders with money on them can't be deleted (single or bulk, anyone)."""
+
+    def mk(self, days_ago=0, payment_status='unpaid', status='pending'):
+        o = Order.objects.create(order_number=f'DP-{Order.objects.count() + 1}', table_info=self.T, ordered_by=self.C,
+                                 status=status, payment_status=payment_status, total_amount=D('1000.00'))
+        OrderItem.objects.create(order=o, product=self.food, quantity=1, unit_price=D('1000.00'))
+        if days_ago:
+            Order.objects.filter(pk=o.pk).update(created_at=timezone.now() - timedelta(days=days_ago))
+        return o
+
+    def delete(self, user, o):
+        return web(user).post(f'/admin-panel/orders/delete/{o.id}/').json()
+
+    def bulk(self, user, orders):
+        return web(user).post('/admin-panel/orders/bulk-delete/', json.dumps({'order_ids': [o.id for o in orders]}),
+                              content_type='application/json').json()
+
+    def test_todays_order_is_kept(self):
+        o = self.mk(0)
+        d = self.delete(self.M, o)
+        self.assertFalse(d['success'])
+        self.assertIn("can't be deleted", d['message'])
+        self.assertTrue(Order.objects.filter(pk=o.pk).exists())
+
+    def test_old_paid_and_part_paid_orders_are_kept(self):
+        paid, part = self.mk(5, 'paid'), self.mk(5, 'partial')
+        for o in (paid, part):
+            self.assertFalse(self.delete(self.M, o)['success'])
+            self.assertTrue(Order.objects.filter(pk=o.pk).exists())
+
+    def test_old_order_with_a_live_payment_is_kept(self):
+        o = self.mk(5)
+        Payment.objects.create(order=o, amount=D('500.00'), payment_method='cash', processed_by=self.C)
+        self.assertFalse(self.delete(self.M, o)['success'])
+        self.assertTrue(Order.objects.filter(pk=o.pk).exists())
+
+    def test_old_unpaid_order_can_still_be_deleted(self):
+        o = self.mk(5)
+        d = self.delete(self.M, o)
+        self.assertTrue(d['success'], d)
+        self.assertFalse(Order.objects.filter(pk=o.pk).exists())
+
+    def test_bulk_with_any_protected_order_deletes_nothing(self):
+        old, today, paid = self.mk(5), self.mk(0), self.mk(9, 'paid')
+        d = self.bulk(self.M, [old, today, paid])
+        self.assertFalse(d['success'])
+        self.assertIn('2 of the selected orders', d['error'])
+        self.assertEqual(sorted(d['blocked_ids']), sorted([today.id, paid.id]))
+        self.assertEqual(Order.objects.filter(pk__in=[old.id, today.id, paid.id]).count(), 3)
+
+    def test_bulk_of_old_unpaid_orders_works(self):
+        a, b = self.mk(5), self.mk(6)
+        d = self.bulk(self.MGR, [a, b])
+        self.assertTrue(d['success'], d)
+        self.assertFalse(Order.objects.filter(pk__in=[a.id, b.id]).exists())
+
+    def test_system_admin_is_held_to_the_same_rule(self):
+        from accounts.models import User
+        from orders.tests_staff_meals import role, PW
+        admin = User.objects.create_user('sysadm2', password=PW, role=role('administrator'), is_superuser=True, is_staff=True)
+        o = self.mk(0)
+        self.assertFalse(self.bulk(admin, [o])['success'])
+        self.assertTrue(Order.objects.filter(pk=o.pk).exists())
