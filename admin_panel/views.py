@@ -3910,7 +3910,12 @@ def update_order_status(request):
             _order_scope = Order.objects.filter(_oq_uos)
         else:
             _order_scope = Order.objects.all()
-        order = get_object_or_404(_order_scope, id=order_id)
+        order = _order_scope.filter(id=order_id).first()
+        if order is None:
+            # Usually deleted by someone else while this page was open.
+            from django.utils.translation import gettext as _t
+            return JsonResponse({'success': False, 'gone': True, 'message': _t(
+                'This order no longer exists (it may have been deleted). Please refresh the page.')})
 
         # Validate status
         valid_statuses = [choice[0] for choice in Order.STATUS_CHOICES]

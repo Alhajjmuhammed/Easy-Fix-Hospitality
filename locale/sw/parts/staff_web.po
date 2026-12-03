@@ -895,3 +895,6 @@ msgstr "Muhtasari wa siku umetumwa kwenye printa ya risiti."
 
 msgid "No orders today for this branch"
 msgstr "Hakuna oda leo kwa tawi hili"
+
+msgid "This order no longer exists (it may have been deleted). Please refresh the page."
+msgstr "Oda hii haipo tena (huenda imefutwa). Tafadhali onyesha upya ukurasa."

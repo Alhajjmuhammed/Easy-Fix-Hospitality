@@ -200,3 +200,33 @@ class OpenOrdersPageTests(Base):
                              content_type='application/json')
         self.assertEqual(r.status_code, 403)
         o.refresh_from_db(); self.assertEqual(o.status, 'served')
+
+
+class ConfirmDeletedOrderTests(Base):
+    """Confirm on an order someone else deleted meanwhile: a clear message, not 'Error updating'."""
+
+    def test_deleted_order_says_so(self):
+        o = Order.objects.create(order_number='GONE-1', table_info=self.T, ordered_by=self.C,
+                                 status='pending', payment_status='unpaid', total_amount=D('1000.00'))
+        oid = o.id
+        o.delete()
+        d = web(self.M).post('/admin-panel/orders/update-status/', {'order_id': oid, 'status': 'confirmed'}).json()
+        self.assertFalse(d['success'])
+        self.assertTrue(d.get('gone'))
+        self.assertIn('no longer exists', d['message'])
+
+    def test_other_restaurant_order_also_not_found_and_unchanged(self):
+        o = Order.objects.create(order_number='MINE-1', table_info=self.T, ordered_by=self.C,
+                                 status='pending', payment_status='unpaid', total_amount=D('1000.00'))
+        d = web(self.other).post('/admin-panel/orders/update-status/', {'order_id': o.id, 'status': 'confirmed'}).json()
+        self.assertFalse(d['success'])
+        o.refresh_from_db()
+        self.assertEqual(o.status, 'pending')
+
+    def test_existing_order_still_confirms(self):
+        o = Order.objects.create(order_number='OK-1', table_info=self.T, ordered_by=self.C,
+                                 status='pending', payment_status='unpaid', total_amount=D('1000.00'))
+        d = web(self.M).post('/admin-panel/orders/update-status/', {'order_id': o.id, 'status': 'confirmed'}).json()
+        self.assertTrue(d['success'], d)
+        o.refresh_from_db()
+        self.assertEqual((o.status, o.confirmed_by_id), ('confirmed', self.M.id))
