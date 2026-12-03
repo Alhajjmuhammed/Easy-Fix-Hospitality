@@ -2988,12 +2988,12 @@ def customer_care_payments(request):
     if from_date:
         try:
             orders = orders.filter(created_at__gte=_day(_dt.strptime(from_date, '%Y-%m-%d').date()))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             from_date = ''
     if to_date:
         try:
             orders = orders.filter(created_at__lt=_day(_dt.strptime(to_date, '%Y-%m-%d').date() + _td(days=1)))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             to_date = ''
     
     # Customer care sees only their own orders (unless they're owner/manager)
@@ -4316,7 +4316,6 @@ def handle_add_to_existing_order(request, order_id, cart):
             # Same formula and rounding as when the order was placed, for the new food subtotal
             order.total_amount = order.total_for_subtotal(_sub_before + total_added, tax_rate)
             order.save(update_fields=['total_amount'])
-            order.reopen_for_new_items()          # served/ready: back to the kitchen for the new items
 
             # Log the action
             log_security_event(

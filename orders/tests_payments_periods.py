@@ -60,6 +60,8 @@ class PaymentsPeriodTests(Base):
         self.assertEqual(self.shown(period='custom', from_date='not-a-date'),
                          {'P-TODAY', 'P-3DAYS', 'P-40DAYS', 'P-400DAYS'})                 # bad date ignored
         self.assertEqual(self.shown(period='nonsense'), {'P-TODAY'})                    # unknown period = today
+        r = self.c.get(PAGE, {'period': 'custom', 'to_date': '9999-12-31'})              # far future: no crash
+        self.assertEqual(r.status_code, 200)
 
     def test_pages_of_50(self):
         for i in range(60):

@@ -504,7 +504,6 @@ def _sync_order_append(user, owner, data, offline_id, existing_order_id):
     # Stamp the dedup tag so a retry push doesn't double-add the same items.
     order.special_instructions = ((order.special_instructions or '').rstrip() + f' {dedup_tag}').strip()
     order.save(update_fields=['total_amount', 'special_instructions'])
-    order.reopen_for_new_items()          # served/ready: back to the kitchen for the new items
 
     # Server-side KOT/BOT for the newly added items (same as the online add-items flow).
     request_local_print = bool(data.get('local_print'))

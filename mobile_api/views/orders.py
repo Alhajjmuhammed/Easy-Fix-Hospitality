@@ -1380,7 +1380,6 @@ def add_items_to_order(request, order_id):
         if append_tag:
             order.special_instructions = (order.special_instructions.rstrip() + f' {append_tag}').strip()
         order.save(update_fields=['total_amount', 'special_instructions', 'updated_at'])
-        order.reopen_for_new_items()      # served/ready: back to the kitchen for the new items
         # --- transaction commits here ---
     except _StockConflict as e:
         return Response({'error': e.msg}, status=status.HTTP_409_CONFLICT)

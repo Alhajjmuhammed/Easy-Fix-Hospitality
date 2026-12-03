@@ -25,7 +25,7 @@
                 <span class="badge bg-warning text-dark">{{ total_count }}</span></h5>
             <div class="d-flex flex-wrap gap-2">
                 {% if can_pay %}
-                <a class="btn btn-success" href="{% url 'orders:customer_care_payments' %}?period=all&status=unpaid">
+                <a class="btn btn-success" href="{% url 'orders:customer_care_payments' %}?period=all">
                     <i class="bi bi-cash-stack"></i> {% translate "Pay on the Payments page" %}
                 </a>
                 {% endif %}

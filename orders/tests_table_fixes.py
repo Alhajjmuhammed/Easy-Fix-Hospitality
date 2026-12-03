@@ -102,26 +102,22 @@ class TableFixTests(Base):
         free = web(self.M).get('/admin-panel/tables/?status=available&per_page=50').content.decode()
         self.assertNotIn(f'data-table-id="{self.T.id}"', free)
 
-    # ---- B2
-    def test_app_add_items_to_served_order_goes_back_to_kitchen(self):
+    # ---- B2: adding items to a served order keeps it served (cancel and stock rules keep
+    # protecting the food already eaten); the kitchen gets a ticket for the new items only.
+    def test_add_items_to_served_order_keeps_it_served_and_prints_new_items(self):
+        from unittest import mock
         o = self.order(status='served')
-        Order.objects.filter(pk=o.pk).update(served_at=timezone.now(), ready_at=timezone.now())
-        r = self.api(self.C).post(f'/api/v1/orders/{o.id}/add-items/', {
-            'items': [{'product_id': self.drink.id, 'quantity': 1, 'price': 500}]}, format='json')
+        with mock.patch('orders.printing.auto_print_new_items') as printer:
+            r = self.api(self.C).post(f'/api/v1/orders/{o.id}/add-items/', {
+                'items': [{'product_id': self.drink.id, 'quantity': 1, 'price': 500}]}, format='json')
         self.assertIn(r.status_code, (200, 201), r.content)
         o.refresh_from_db()
-        self.assertEqual(o.status, 'confirmed')
-        self.assertIsNone(o.served_at)
-        kitchen = self.api(self.K).get('/api/v1/orders/').json()
-        rows = kitchen.get('orders', kitchen) if isinstance(kitchen, dict) else kitchen
-        self.assertIn(o.id, [x['id'] for x in rows])                              # back on the kitchen screen
-
-    def test_add_items_keeps_pending_order_pending(self):
-        o = self.order(status='pending')
-        self.api(self.C).post(f'/api/v1/orders/{o.id}/add-items/', {
-            'items': [{'product_id': self.drink.id, 'quantity': 1, 'price': 500}]}, format='json')
+        self.assertEqual(o.status, 'served')
+        self.assertEqual(printer.call_count, 1)
+        self.assertEqual([i.product_id for i in printer.call_args[0][1]], [self.drink.id])   # new items only
+        r = self.api(self.K).post(f'/api/v1/orders/{o.id}/cancel/', {'reason': 'x'}, format='json')
         o.refresh_from_db()
-        self.assertEqual(o.status, 'pending')
+        self.assertEqual(o.status, 'served', 'a served order must not become cancellable')
 
     def test_web_add_to_existing_is_today_only(self):
         old = self.order(status='served', days_ago=2)
