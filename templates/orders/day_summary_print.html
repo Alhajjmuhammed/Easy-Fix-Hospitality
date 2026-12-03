@@ -1,0 +1,23 @@
+{% load i18n %}<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE|default:'en' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% translate "Day summary" %}</title>
+<style>
+  body { margin: 0; padding: 12px; background: #fff; color: #000; font-family: 'Courier New', Consolas, monospace; }
+  pre { font-size: 12px; line-height: 1.35; margin: 0 auto; white-space: pre; width: max-content; max-width: 100%; overflow-x: auto; }
+  .bar { text-align: center; margin-bottom: 12px; font-family: system-ui, sans-serif; }
+  .bar button { font-size: 15px; padding: 8px 18px; cursor: pointer; }
+  @media print { .bar { display: none; } body { padding: 0; } @page { margin: 4mm; } }
+</style>
+</head>
+<body>
+  <div class="bar"><button type="button" onclick="window.print()">{% translate "Print" %}</button></div>
+  <pre>{{ text }}</pre>
+  <script>
+    // Opened from "Print Day Summary" when no Print Client is running: print right away
+    window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });
+  </script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{% load i18n %}
+<script>
+// "Print Day Summary": straight to the receipt printer when the restaurant's Print Client is
+// running, otherwise the computer's print window (no job left waiting to print by surprise).
+function printDaySummary() {
+    const btn = document.getElementById('daySummaryBtn');
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    const done = () => { btn.disabled = false; };
+    const connErr = "{{ _('Connection error. Please try again.')|escapejs }}";
+    fetch('{% url "orders:print_day_summary" %}', {
+        method: 'POST',
+        headers: { 'X-CSRFToken': '{{ csrf_token }}', 'Content-Type': 'application/json' },
+        body: '{}',
+    })
+    .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+    .then(({ ok, d }) => {
+        done();
+        if (!ok || !d.success) { alert(d.message || connErr); return; }
+        if (d.sent) { alert("{{ _('Day summary sent to the receipt printer.')|escapejs }}"); return; }
+        window.open('{% url "orders:day_summary_page" %}', '_blank');
+    })
+    .catch(() => { done(); alert(connErr); });
+}
+</script>

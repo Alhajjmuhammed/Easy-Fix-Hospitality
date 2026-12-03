@@ -1,6 +1,6 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from . import views, views_feedback, views_sms
+from . import views, views_feedback, views_sms, views_day_summary
 from cashier import views_loyalty as loyalty_views
 from cashier import views_mobile_money as mm_views
 from .api_printjob import PrintJobViewSet
@@ -89,6 +89,8 @@ urlpatterns = [
     # Customer care management
     path('customer-care/', views.customer_care_dashboard, name='customer_care_dashboard'),
     path('customer-care/payments/', views.customer_care_payments, name='customer_care_payments'),
+    path('day-summary/', views_day_summary.day_summary_page, name='day_summary_page'),
+    path('day-summary/print/', views_day_summary.print_day_summary, name='print_day_summary'),
     path('customer-care/receipt/<int:payment_id>/', views.customer_care_receipt, name='customer_care_receipt'),
     path('customer-care/reprint/<int:payment_id>/', views.customer_care_reprint_receipt, name='customer_care_reprint_receipt'),
     path('customer-care/receipts/', views.customer_care_receipt_management, name='customer_care_receipt_management'),

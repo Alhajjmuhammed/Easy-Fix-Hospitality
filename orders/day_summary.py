@@ -171,7 +171,7 @@ def summary_text(s, width=48, printed_by='', currency=''):
     return '\n'.join(out) + '\n'
 
 
-def queue_day_summary(owner, text):
+def queue_day_summary(owner, text, only_if_running=False):
     """Send the slip to the receipt printer through the Windows Print Client (same printer and
     queue rules as receipts: a branch with no printers uses its parent restaurant's).
     Returns (queued, print_client_running)."""
@@ -194,6 +194,10 @@ def queue_day_summary(owner, text):
         else:
             queue_owner, printer = (r.branch_owner or r.main_owner or owner), clean(r.receipt_printer_name)
     if not getattr(settings, 'USE_PRINT_QUEUE', False):
+        return False, False
+    # Website: no Print Client running -> the computer's print window instead, and no job is
+    # queued (it would print by surprise later, a second copy). The app queues as before.
+    if only_if_running and not print_client_connected(queue_owner):
         return False, False
     create_print_job(queue_owner, 'day_summary', text, printer_name=printer)
     return True, print_client_connected(queue_owner)

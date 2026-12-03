@@ -76,6 +76,7 @@
 
 {% block extra_js %}
 {% include 'cashier/_mobile_money_js.html' %}
+{% if can_print_day_summary %}{% include 'orders/_day_summary_js.html' %}{% endif %}
 {% autoescape off %}
 {% translate "Select Product" as t_select_product %}
 {% translate "Quantity:" as t_quantity_colon %}
@@ -280,6 +281,11 @@ $(document).ready(function() {
                     {% endif %}
                 </h2>
                 <div class="d-flex gap-2">
+                    {% if can_print_day_summary %}
+                    <button type="button" class="btn btn-dark btn-sm" id="daySummaryBtn" onclick="printDaySummary()">
+                        <i class="fas fa-print"></i> {% translate "Print Day Summary" %}
+                    </button>
+                    {% endif %}
                     <button class="btn btn-outline-primary btn-sm" onclick="window.location.reload()">
                         <i class="fas fa-sync-alt"></i> {% translate "Refresh" %}
                     </button>

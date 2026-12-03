@@ -35,6 +35,7 @@ from waste_management.models import FoodWasteLog
 from .models import Payment, OrderItemPayment, VoidTransaction
 from orders.printing import auto_print_receipt, auto_print_bill  # Auto-print receipt and bill
 from .mobile_money import NOT_PAYABLE_STATUSES  # cancelled / wasted orders: never paid, not revenue
+from orders.day_summary import can_print_day_summary  # "Print Day Summary" button
 
 
 
@@ -173,6 +174,8 @@ def cashier_dashboard(request):
         'cashier_users': cashier_users,
         'payment_status_choices': Order.PAYMENT_STATUS_CHOICES,
         'waste_products': waste_products,
+        # "Print Day Summary": only when the owner allowed it for cashiers (Roles & Permissions)
+        'can_print_day_summary': can_print_day_summary(request.user),
     }
     
     return render(request, 'cashier/dashboard.html', context)

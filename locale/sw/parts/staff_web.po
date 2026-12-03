@@ -883,3 +883,12 @@ msgid "%(n)s open order"
 msgid_plural "%(n)s open orders"
 msgstr[0] "oda %(n)s iliyo wazi"
 msgstr[1] "oda %(n)s zilizo wazi"
+
+msgid "Print Day Summary"
+msgstr "Chapisha Muhtasari wa Siku"
+
+msgid "Day summary"
+msgstr "Muhtasari wa siku"
+
+msgid "Day summary sent to the receipt printer."
+msgstr "Muhtasari wa siku umetumwa kwenye printa ya risiti."

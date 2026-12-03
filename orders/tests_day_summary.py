@@ -155,3 +155,49 @@ class DaySummaryTests(Base):
         self.assertFalse(without.features.filter(pk=f.pk).exists())
         self.assertTrue(sub.disabled_features.filter(pk=f.pk).exists())
         self.assertFalse(RestaurantSubscription.objects.get(restaurant_owner=self.M).disabled_features.filter(pk=f.pk).exists())
+
+
+class WebDaySummaryTests(DaySummaryTests):
+    """Website "Print Day Summary": same permission and numbers as the app."""
+
+    def web(self, user):
+        from django.test import Client
+        c = Client()
+        c.force_login(user)
+        return c
+
+    def test_button_only_for_allowed(self):
+        self.assertIn('id="daySummaryBtn"', self.web(self.M).get('/orders/customer-care/payments/').content.decode())
+        self.assertIn('id="daySummaryBtn"', self.web(self.MGR).get('/orders/customer-care/payments/').content.decode())
+        self.assertNotIn('id="daySummaryBtn"', self.web(self.C).get('/cashier/').content.decode())
+        self.assertNotIn('id="daySummaryBtn"', self.web(self.CC).get('/orders/customer-care/payments/').content.decode())
+        self.allow_summary('cashier')
+        self.allow_summary('customer_care')
+        self.assertIn('id="daySummaryBtn"', self.web(self.C).get('/cashier/').content.decode())
+        self.assertIn('id="daySummaryBtn"', self.web(self.CC).get('/orders/customer-care/payments/').content.decode())
+
+    def test_print_view(self):
+        self.make('1000.00', payment_status='paid', paid=[('1000.00', 'cash', False)])
+        self.make('2500.00')
+        r = self.web(self.M).get('/orders/day-summary/')
+        self.assertEqual(r.status_code, 200)
+        html = r.content.decode()
+        self.assertIn('DAY SUMMARY', html)
+        self.assertIn('3,500.00', html)
+        self.assertIn('window.print()', html)
+        self.assertEqual(self.web(self.C).get('/orders/day-summary/').status_code, 302)       # cashier not allowed yet
+
+    @override_settings(USE_PRINT_QUEUE=True)
+    def test_print_client_running_or_not(self):
+        from orders.printing import mark_print_client_seen
+        self.make('1000.00')
+        cache.clear()
+        r = self.web(self.M).post('/orders/day-summary/print/', '{}', content_type='application/json')
+        self.assertEqual(r.json(), {'success': True, 'sent': False})                          # no Print Client: print window
+        self.assertFalse(PrintJob.objects.filter(job_type='day_summary').exists())             # nothing left to print later
+        mark_print_client_seen(self.M.pk)
+        r = self.web(self.M).post('/orders/day-summary/print/', '{}', content_type='application/json')
+        self.assertTrue(r.json()['sent'])
+        job = PrintJob.objects.get(job_type='day_summary')
+        self.assertIn('DAY SUMMARY', job.content)
+        self.assertEqual(self.web(self.C).post('/orders/day-summary/print/', '{}', content_type='application/json').status_code, 403)

@@ -3026,6 +3026,7 @@ def customer_care_payments(request):
     tables = TableInfo.objects.filter(_tq_dash).distinct().order_by('tbl_no')
 
     from cashier.mobile_money import NOT_PAYABLE_STATUSES as _NOT_PAYABLE
+    from orders.day_summary import can_print_day_summary as _can_print_day_summary
     # 50 orders a page: "All Time" can hold thousands of orders
     from django.core.paginator import Paginator
     page_obj = Paginator(orders, 50).get_page(request.GET.get('page'))
@@ -3075,6 +3076,8 @@ def customer_care_payments(request):
         'receipt_optional': _management,
         # Owner panel: tick several unpaid orders and pay them at once
         'bulk_pay': _management and request.user.has_feature('process_payments'),
+        # "Print Day Summary" (same permission as the app: owner/manager, cashier/customer care when allowed)
+        'can_print_day_summary': _can_print_day_summary(request.user),
     }
 
     return render(request, 'orders/customer_care_payments.html', context)

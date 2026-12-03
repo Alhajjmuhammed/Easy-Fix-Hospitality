@@ -60,7 +60,12 @@
         <div class="col-12">
             {% if base_template == 'admin_panel/base.html' %}
             {# Inside the owner panel: its header already says "Payments" and the menu replaces "Back to Dashboard" #}
-            <div class="d-flex justify-content-end">
+            <div class="d-flex justify-content-end gap-2">
+                {% if can_print_day_summary %}
+                <button type="button" class="btn btn-dark" id="daySummaryBtn" onclick="printDaySummary()">
+                    <i class="bi bi-printer"></i> {% translate "Print Day Summary" %}
+                </button>
+                {% endif %}
                 <button class="btn btn-outline-primary" onclick="window.location.reload()">
                     <i class="bi bi-arrow-clockwise"></i> {% translate "Refresh" %}
                 </button>
@@ -85,6 +90,11 @@
                     <a href="{% url 'admin_panel:admin_dashboard' %}" class="btn btn-outline-secondary">
                         <i class="bi bi-arrow-left"></i> {% translate "Back to Dashboard" %}
                     </a>
+                    {% endif %}
+                    {% if can_print_day_summary %}
+                    <button type="button" class="btn btn-dark" id="daySummaryBtn" onclick="printDaySummary()">
+                        <i class="bi bi-printer"></i> {% translate "Print Day Summary" %}
+                    </button>
                     {% endif %}
                     <button class="btn btn-outline-primary" onclick="window.location.reload()">
                         <i class="bi bi-arrow-clockwise"></i> {% translate "Refresh" %}
@@ -486,6 +496,7 @@
 {% endblock %}
 
 {% block extra_js %}
+{% if can_print_day_summary %}{% include 'orders/_day_summary_js.html' %}{% endif %}
 {% translate "Session expired or access denied. Please refresh the page and try again." as t_session %}
 {% translate "Payment processed successfully!" as t_paid_ok %}
 {% translate "Payment processing failed. Please try again." as t_paid_fail %}
