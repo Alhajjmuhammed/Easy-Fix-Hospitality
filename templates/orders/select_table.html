@@ -291,27 +291,50 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 // Tables freed, paid or taken on another screen (phone, cashier, owner) turn right here without
-// reloading: every 20 s while this page is visible, and at once when the tab is shown again.
-// Skipped while the confirmation box is open; any failure keeps the tables as they are.
+// reloading: every 20 s while this page is visible and someone used it in the last 15 minutes
+// (an unattended page does not keep the login alive forever), and at once when the tab is shown
+// again. Skipped while the confirmation box is open; a request gives up after 10 s; any failure
+// keeps the tables as they are. The table picked keeps its highlight.
 (function () {
     var busy = false;
-    function refreshTables() {
+    var lastUse = Date.now();
+    var IDLE_MS = 15 * 60 * 1000;
+    ['click', 'keydown', 'touchstart', 'scroll', 'mousemove'].forEach(function (ev) {
+        document.addEventListener(ev, function () { lastUse = Date.now(); }, {passive: true});
+    });
+    function refreshTables(force) {
         var grid = document.getElementById('tablesGrid');
         var modal = document.getElementById('confirmationModal');
         if (!grid || busy || document.hidden || (modal && modal.classList.contains('show'))) return;
+        if (!force && Date.now() - lastUse > IDLE_MS) return;
         busy = true;
-        fetch(window.location.href, {credentials: 'same-origin'})
+        var ctrl = window.AbortController ? new AbortController() : null;
+        var timer = setTimeout(function () { if (ctrl) ctrl.abort(); busy = false; }, 10000);
+        fetch(window.location.href, {credentials: 'same-origin', signal: ctrl ? ctrl.signal : undefined})
             .then(function (r) { return r.ok && !r.redirected ? r.text() : null; })
             .then(function (html) {
                 if (!html || (modal && modal.classList.contains('show'))) return;
                 var fresh = new DOMParser().parseFromString(html, 'text/html').getElementById('tablesGrid');
-                if (fresh && fresh.innerHTML !== grid.innerHTML) grid.innerHTML = fresh.innerHTML;
+                if (!fresh) return;
+                var picked = document.getElementById('selectedTableId');
+                var pickedId = picked ? picked.value : '';
+                if (fresh.innerHTML.replace(/ border-primary border-3/g, '') ===
+                    grid.innerHTML.replace(/ border-primary border-3/g, '')) return;
+                grid.innerHTML = fresh.innerHTML;
+                if (pickedId) {
+                    grid.querySelectorAll('.table-card').forEach(function (card) {
+                        var m = (card.getAttribute('onclick') || '').match(/selectTable\((\d+),/);
+                        if (m && m[1] === pickedId) card.classList.add('border-primary', 'border-3');
+                    });
+                }
             })
             .catch(function () {})
-            .then(function () { busy = false; });
+            .then(function () { clearTimeout(timer); busy = false; });
     }
-    setInterval(refreshTables, 20000);
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshTables(); });
+    setInterval(function () { refreshTables(false); }, 20000);
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) { lastUse = Date.now(); refreshTables(true); }
+    });
 })();
 
 function selectTable(tableId, tableNumber, isAvailable) {
