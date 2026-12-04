@@ -150,7 +150,7 @@ class MainOwnerPageTests(Orders, Base):
 
     def test_track_order_is_only_for_this_owners_orders(self):
         o = self.order()
-        self.assertEqual(web(self.other).get(f'/admin-panel/orders/{o.id}/timeline/').status_code, 404)
+        self.assertIn(web(self.other).get(f'/admin-panel/orders/{o.id}/timeline/').status_code, (403, 404))
         self.assertEqual(web(self.C).get(f'/admin-panel/orders/{o.id}/timeline/').status_code, 403)
 
     def test_branch_chart(self):
@@ -188,6 +188,20 @@ class MainOwnerPageTests(Orders, Base):
         self.assertNotContains(r, '#%05d' % served.id)
         r = c.get('/admin-panel/view-all-orders/', {'export': 'excel'})
         self.assertIn('spreadsheet', r['Content-Type'])
+
+    def test_branch_reports_table_lists_the_branches(self):
+        self.order(status='served', total='2500.00')
+        r = web(self.M).get('/admin-panel/branch-reports/')
+        self.assertNotContains(r, 'No Branch Data Available')
+        self.assertContains(r, f'viewBranchChart({self.R.id})')
+        self.assertContains(r, '2500.00')
+
+    def test_hand_typed_extreme_dates_do_not_crash(self):
+        c = web(self.M)
+        for q in ({'date_to': '9999-12-31'}, {'date_from': '0001-01-01'}):
+            self.assertEqual(c.get('/admin-panel/branch-reports/', q).status_code, 200)
+            self.assertEqual(c.get('/admin-panel/view-all-orders/', q).status_code, 200)
+            self.assertEqual(c.get(f'/admin-panel/branch-reports/{self.R.id}/chart/', q).status_code, 200)
 
     def test_consolidated_reports_opens_branch_reports(self):
         r = web(self.M).get('/admin-panel/consolidated-reports/')
@@ -358,6 +372,16 @@ class BillingTests(Orders, Base):
         self.assertContains(web(self.M).get(f'/admin-panel/subscription/invoice/{p.id}/'), p.invoice_number)
         self.assertEqual(web(self.other).get(f'/admin-panel/subscription/invoice/{p.id}/').status_code, 404)
         self.assertEqual(web(self.MGR).get('/admin-panel/subscription/').status_code, 302)
+
+    def test_branch_owner_gets_no_subscription_link(self):
+        from restaurant.models_restaurant import Restaurant
+        bo = User.objects.create_user('bowner', password=PW, role=role('branch_owner'))
+        Restaurant.objects.create(name='Branch B', address='b', main_owner=self.M, branch_owner=bo,
+                                  parent_restaurant=self.R, is_main_restaurant=False, qr_code='SMQB')
+        self.set_end(5)
+        r = web(bo).get('/admin-panel/')
+        self.assertNotContains(r, '/admin-panel/subscription/')
+        self.assertContains(r, 'Please tell the restaurant owner.')
 
     def test_app_profile_has_the_end_date(self):
         self.set_end(4)

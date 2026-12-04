@@ -229,6 +229,18 @@ def branch_reports(request):
             'percentage': (rest_revenue / total_revenue * 100) if total_revenue > 0 else 0
         })
     
+    # The per-branch table: each branch with its orders, sales, average and a score
+    # (its sales as a share of the best branch's, 0-100)
+    _top = max((r['revenue'] for r in restaurant_revenue), default=0)
+    branches = []
+    for row in restaurant_revenue:
+        b = row['restaurant']
+        b.total_orders = row['orders']
+        b.total_revenue = row['revenue']
+        b.avg_order_value = (row['revenue'] / row['orders']) if row['orders'] else 0
+        b.performance_score = round(float(row['revenue']) / float(_top) * 100) if _top else 0
+        branches.append(b)
+
     # Recent orders
     recent_orders = orders.order_by('-created_at')[:10]
     
@@ -248,6 +260,9 @@ def branch_reports(request):
         'total_orders': total_orders,
         'total_revenue': total_revenue,
         'average_order': average_order,
+        'average_order_value': average_order,
+        'branches': branches,
+        'active_branches': sum(1 for r in _rests if getattr(r, 'is_active', True)),
         'status_breakdown': status_breakdown,
         'restaurant_revenue': restaurant_revenue,
         'recent_orders': recent_orders,
@@ -464,9 +479,11 @@ def _parse_day(value):
     """'YYYY-MM-DD' -> date, anything else -> None."""
     from datetime import date as _date
     try:
-        return _date.fromisoformat((value or '').strip()[:10]) if value else None
+        day = _date.fromisoformat((value or '').strip()[:10]) if value else None
     except (ValueError, TypeError):
         return None
+    # a hand-typed year 0001 / 9999 overflowed the time-zone maths (500): ignore it
+    return day if day is None or 2000 <= day.year <= 2100 else None
 
 
 def _day_start(day):
@@ -511,7 +528,7 @@ def _main_owner_order_or_none(user, order_id):
 @login_required
 def order_timeline(request, order_id):
     """Track Order: when the order was placed, confirmed, prepared, ready and served, and its payments."""
-    if not request.user.is_main_owner():
+    if not request.user.is_main_owner() or not request.user.can_access_branch_features():
         return JsonResponse({'success': False, 'message': 'Access denied'}, status=403)
     order = _main_owner_order_or_none(request.user, order_id)
     if order is None:

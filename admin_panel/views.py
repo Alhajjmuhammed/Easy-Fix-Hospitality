@@ -5045,15 +5045,19 @@ def import_products_csv(request):
                 ).first()
                 
                 if existing_product:
-                    # Update existing product
+                    # Update existing product. A column the file does not have (or an empty cell)
+                    # leaves the product as it is (a price list must not set every stock to 0).
                     for field, value in product_data.items():
+                        if field in ('description', 'available_in_stock', 'preparation_time',
+                                     'is_available', 'station') and not str(row.get(field) or '').strip():
+                            continue
                         setattr(existing_product, field, value)
                     existing_product.save()
                     updated_count += 1
                 else:
                     # Create new product
                     Product.objects.create(**product_data)
-                imported_count += 1
+                    imported_count += 1
                 
             except Exception as e:
                 logger.warning(f'CSV import row {row_num} error: {str(e)}')
@@ -5315,15 +5319,20 @@ def import_products_excel(request):
                     ).first()
                     
                     if existing_product:
-                        # Update existing product
+                        # Update existing product. A column the sheet does not have leaves the
+                        # product as it is (a price list must not set every stock to 0).
                         for field, value in product_data.items():
+                            if field in ('description', 'available_in_stock', 'preparation_time',
+                                         'is_available', 'station') and (
+                                    field not in col_mapping or not str(row[col_mapping[field]] or '').strip()):
+                                continue
                             setattr(existing_product, field, value)
                         existing_product.save()
                         updated_count += 1
                     else:
                         # Create new product
                         Product.objects.create(**product_data)
-                    imported_count += 1
+                        imported_count += 1
                     
                 except Exception as e:
                     logger.warning(f'Excel import row {row_num} error: {str(e)}')
@@ -5748,7 +5757,8 @@ def export_products_pdf(request):
         products = (Product.objects.filter(scope) if scope is not None else Product.objects.none())
         if request.user.is_owner() or request.user.is_main_owner() or request.user.is_branch_owner():
             # older categories saved by owner only (no restaurant), as before
-            products = products | Product.objects.filter(main_category__owner=request.user)
+            products = products | Product.objects.filter(main_category__owner=request.user,
+                                                         main_category__restaurant__isnull=True)
         products = products.select_related('main_category', 'sub_category').distinct()
         restaurant_name = (current_restaurant.name if current_restaurant else None) or request.user.get_restaurant_name() or "Restaurant"
     

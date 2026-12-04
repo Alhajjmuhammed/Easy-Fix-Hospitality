@@ -11,8 +11,10 @@ const ASKED_KEY = 'update_check_asked'; // {version, day}: ask about one version
 
 /** "1.10.0" > "1.9.3": compares number by number. */
 export function isNewer(latest, current) {
-  const a = String(latest || '').split('.').map((n) => parseInt(n, 10) || 0);
-  const b = String(current || '').split('.').map((n) => parseInt(n, 10) || 0);
+  // "v1.3.3" or "1.3.3 (build 7)" count as 1.3.3
+  const parts = (v) => (String(v || '').match(/\d+(\.\d+)*/) || ['0'])[0].split('.').map((n) => parseInt(n, 10) || 0);
+  const a = parts(latest);
+  const b = parts(current);
   for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
     if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
   }

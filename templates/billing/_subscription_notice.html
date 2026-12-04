@@ -9,7 +9,7 @@
         <strong>{% translate "Your Easy Fix subscription ends soon." %}</strong>
         {% if n.days_left == 0 %}{% translate "It ends today." %}{% else %}{% blocktranslate with day=n.end_date|date:"d M Y" count days=n.days_left %}It ends on {{ day }} ({{ days }} day left).{% plural %}It ends on {{ day }} ({{ days }} days left).{% endblocktranslate %}{% endif %}
         {% endif %}
-        {% if user.is_owner or user.is_main_owner %}{% translate "Please contact Easy Fix to pay and renew." %} <a href="{% url 'admin_panel:my_subscription' %}" class="alert-link">{% translate "See subscription" %}</a>{% else %}{% translate "Please tell the restaurant owner." %}{% endif %}
+        {% if user.role.name == 'owner' or user.role.name == 'main_owner' %}{% translate "Please contact Easy Fix to pay and renew." %} <a href="{% url 'admin_panel:my_subscription' %}" class="alert-link">{% translate "See subscription" %}</a>{% else %}{% translate "Please tell the restaurant owner." %}{% endif %}
     </div>
 </div>
 {% endwith %}{% endif %}

@@ -21,7 +21,7 @@ def _payment_status_changed(sender, instance, created, update_fields=None, **kwa
     instance._loaded_payment_status = instance.payment_status
     if old == instance.payment_status or (not created and old is None):
         return
-    if instance.payment_status == 'paid' and instance.status == 'pending':
+    if instance.payment_status == 'paid' and instance.status == 'pending' and not _is_marketplace(instance):
         _confirm_paid_order(instance)
     if instance.payment_status == 'paid' or old == 'paid':
         from cashier.loyalty import sync_order_points  # never raises
@@ -29,6 +29,17 @@ def _payment_status_changed(sender, instance, created, update_fields=None, **kwa
     if instance.payment_status == 'paid':
         from .sms import order_paid  # never raises
         order_paid(instance)
+
+
+def _is_marketplace(order):
+    """EasyFix Marketplace orders are paid before the restaurant sees them; the restaurant must
+    still accept or reject them, so they never confirm on payment. Asked from the database
+    (the reverse accessor can hold a stale "none" from before the link was created)."""
+    try:
+        from marketplace_link.models import MarketplaceOrder
+    except Exception:
+        return False
+    return MarketplaceOrder.objects.filter(order_id=order.pk).exists()
 
 
 def _confirm_paid_order(order):

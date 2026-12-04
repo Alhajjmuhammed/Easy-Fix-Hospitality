@@ -192,7 +192,7 @@ export default function CCDashboardScreen({ navigation }) {
         // show "Offline" while the phone was online.
         const [ordersData, billData] = await Promise.all([
           apiOrders({ period: 'today' }),
-          apiBillRequests().catch(() => null),
+          apiBillRequests().catch((e) => (e?.response ? { bill_requests: [] } : null)),
         ]);
         if (!mountedRef.current) return;
         const orders = Array.isArray(ordersData) ? ordersData : [];
@@ -215,7 +215,7 @@ export default function CCDashboardScreen({ navigation }) {
         if (!mountedRef.current) return;
         const allOrders = [...offlinePending, ...cached];
         setRecentOrders(allOrders.slice(0, 10));
-        setBillRequests(await loadCachedBillRequests());
+        setBillRequests((await loadCachedBillRequests()).filter(isToday));
         setStats({
           total:     allOrders.length,
           pending:   allOrders.filter((o) => ['pending', 'confirmed'].includes(o.status)).length,
@@ -231,7 +231,7 @@ export default function CCDashboardScreen({ navigation }) {
         if (!mountedRef.current) return;
         const allOrders = [...offlinePending, ...cached];
         setRecentOrders(allOrders.slice(0, 10));
-        setBillRequests(await loadCachedBillRequests());
+        setBillRequests((await loadCachedBillRequests()).filter(isToday));
         setStats({
           total:     allOrders.length,
           pending:   allOrders.filter((o) => ['pending', 'confirmed'].includes(o.status)).length,

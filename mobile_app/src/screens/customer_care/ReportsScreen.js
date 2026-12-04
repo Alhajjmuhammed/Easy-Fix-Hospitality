@@ -20,7 +20,7 @@ import client from '../../api/client';
 import { getOfflinePendingOrders, getSyncMeta, setSyncMeta, getLocalReportStats, getProducts } from '../../database/operations';
 import { useCurrency } from '../../hooks/useCurrency';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useT } from '../../i18n';
+import { useT, t as tNow } from '../../i18n';
 import DaySummaryButton from '../../components/DaySummaryButton';
 
 const PAYMENT_STATUS_COLOR = {
@@ -87,7 +87,8 @@ export default function CCReportsScreen() {
             setData(JSON.parse(cached));
             setCacheTimestamp(cachedTs || null);
             if (cachedPeriod && cachedPeriod !== period) {
-              setSnack(t('Offline – showing cached "{cached}" data (not "{current}")', { cached: t(cachedPeriod), current: t(period) }));
+              const label = (v) => tNow(PERIODS.find((p) => p.value === v)?.label || v);
+              setSnack(tNow('Offline – showing cached "{cached}" data (not "{current}")', { cached: label(cachedPeriod), current: label(period) }));
             }
           } catch (_) {
             await setSyncMeta('cc_report_cache', '').catch(() => {});

@@ -856,7 +856,7 @@
                         <span>{% translate "Printer Settings" %}</span>
                     </a>
                     {% endif %}
-                    {% if user.is_owner or user.is_main_owner %}
+                    {% if user.role.name == 'owner' or user.role.name == 'main_owner' %}
                     <a class="nav-link {% if request.resolver_match.url_name == 'my_subscription' %}active{% endif %}" href="{% url 'admin_panel:my_subscription' %}" data-tooltip="{% translate 'Subscription' %}">
                         <i class="fas fa-file-invoice-dollar"></i>
                         <span>{% translate "Subscription" %}</span>

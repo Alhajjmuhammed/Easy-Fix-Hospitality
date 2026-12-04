@@ -294,6 +294,22 @@ class MenuImportExportTests(Two):
         m = Product.objects.get(name='Mandazi')
         self.assertEqual((m.available_in_stock, m.preparation_time), (0, 15))
 
+    def test_price_list_sheet_only_changes_prices_of_existing_products(self):
+        # a sheet without stock/description/station columns must not reset them
+        f = self.xlsx([['Pilau', 'Food', 1200]], headers=['Name', 'Main Category', 'Price'])
+        web(self.M).post(self.URL + 'import-excel/', {'excel_file': f})
+        self.food.refresh_from_db()
+        self.assertEqual(self.food.price, D('1200.00'))
+        self.assertEqual((self.food.available_in_stock, self.food.description, self.food.station), (10, 'd', 'kitchen'))
+
+    def test_csv_price_list_keeps_stock_and_counts_updates_as_updates(self):
+        f = SimpleUploadedFile('p.csv', b'name,main_category,price\nPilau,Food,1300\nChapati,Food,300\n', content_type='text/csv')
+        r = web(self.M).post(self.URL + 'import-csv/', {'csv_file': f}, follow=True)
+        self.food.refresh_from_db()
+        self.assertEqual((self.food.price, self.food.available_in_stock, self.food.station), (D('1300.00'), 10, 'kitchen'))
+        self.assertContains(r, 'Created 1 new products')
+        self.assertContains(r, 'Updated 1 existing products')
+
     def test_csv_export_has_own_products_only(self):
         r = web(self.M).get(self.URL + 'export-csv/')
         self.assertEqual(r.status_code, 200)
@@ -349,6 +365,7 @@ class SystemAdminCrudTests(Two):
         self.assertTrue(r.json()['success'], r.content)
         cat = MainCategory.objects.get(name='Desserts')
         self.assertEqual(cat.owner, self.M)
+        self.assertEqual(cat.restaurant, self.R)  # linked to the restaurant, so its pages and exports see it
         r = self.post(self.admin, f'edit-category/{cat.id}/', {'name': 'Sweets', 'description': 'x'})
         self.assertTrue(r.json()['success'], r.content)
         cat.refresh_from_db()

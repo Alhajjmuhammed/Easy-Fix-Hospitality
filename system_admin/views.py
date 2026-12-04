@@ -34,6 +34,14 @@ def _can_access(user, section=None, action='view'):
     return False
 
 
+def _owner_restaurant(owner):
+    """The restaurant an owner account runs: a branch owner's branch, otherwise the main restaurant."""
+    if owner.role and owner.role.name == 'branch_owner':
+        return Restaurant.objects.filter(branch_owner=owner).first()
+    return (Restaurant.objects.filter(main_owner=owner, is_main_restaurant=True).first()
+            or Restaurant.objects.filter(branch_owner=owner).first())
+
+
 def get_all_restaurants_for_admin():
     """
     Helper function to get all restaurants for admin filtering.
@@ -1605,6 +1613,7 @@ def create_category(request):
             # Create the category
             category = MainCategory.objects.create(
                 owner=restaurant_owner,
+                restaurant=_owner_restaurant(restaurant_owner),  # so restaurant-based pages and exports see it
                 name=name,
                 description=description
             )
@@ -2313,6 +2322,7 @@ def create_table(request):
             # Create the table
             table = TableInfo.objects.create(
                 owner=restaurant_owner,
+                restaurant=_owner_restaurant(restaurant_owner),  # so restaurant-based pages see it
                 tbl_no=tbl_no,
                 capacity=capacity,
                 is_available=is_available
