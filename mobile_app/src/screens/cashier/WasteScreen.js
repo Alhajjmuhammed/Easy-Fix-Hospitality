@@ -6,7 +6,7 @@ import {
 } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import NetInfo from '@react-native-community/netinfo';
-import { resolveOnline } from '../../utils/network';
+import { resolveOnline, onlineForAction } from '../../utils/network';
 import { apiMenu } from '../../api/menu';
 import { apiRecordWaste } from '../../api/waste';
 import { getCategories } from '../../database/operations';
@@ -158,7 +158,9 @@ export default function CashierWasteScreen() {
     if (!qty || qty <= 0) { setSnack('Enter a valid quantity'); setSnackColor('#E53935'); return; }
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!(await resolveOnline(net))) { setSnack('No internet — connect to submit waste record'); setSnackColor('#E53935'); return; }
+    const netOk = await onlineForAction(net);
+    if (netOk === null) return; // another tap is still checking the connection
+    if (!netOk) { setSnack('No internet — connect to submit waste record'); setSnackColor('#E53935'); return; }
 
     setSubmitting(true);
     try {

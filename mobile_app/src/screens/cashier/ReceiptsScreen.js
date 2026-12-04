@@ -6,7 +6,7 @@ import {
 } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import NetInfo from '@react-native-community/netinfo';
-import { resolveOnline } from '../../utils/network';
+import { resolveOnline, onlineForAction } from '../../utils/network';
 import { apiPayments, apiReprintReceipt, apiPaymentReceipt } from '../../api/payments';
 import { useCurrency } from '../../hooks/useCurrency';
 import { printReceipt, isPrinterUnreachable, prefersPhonePrinter } from '../../utils/printer';
@@ -69,7 +69,9 @@ export default function CashierReceiptsScreen() {
     const paymentId = p.id;
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!(await resolveOnline(net))) { setSnack('No internet — connect to reprint'); return; }
+    const netOk = await onlineForAction(net);
+    if (netOk === null) return; // another tap is still checking the connection
+    if (!netOk) { setSnack('No internet — connect to reprint'); return; }
     setReprinting(paymentId);
     try {
       await apiReprintReceipt(paymentId);
@@ -87,7 +89,9 @@ export default function CashierReceiptsScreen() {
     try {
       const net = await NetInfo.fetch();
       if (!mountedRef.current) return;
-      if (!(await resolveOnline(net))) { setSnack('No internet — connect to print here'); return; }
+      const netOk = await onlineForAction(net);
+      if (netOk === null) return; // another tap is still checking the connection
+      if (!netOk) { setSnack('No internet — connect to print here'); return; }
       const receiptData = await apiPaymentReceipt(p.id);
       if (!mountedRef.current) return;
       if (receiptData.payment?.is_voided) {

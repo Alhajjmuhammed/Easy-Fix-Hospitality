@@ -17,7 +17,7 @@ import {
   TextInput,
 } from 'react-native-paper';
 import NetInfo from '@react-native-community/netinfo';
-import { resolveOnline } from '../../utils/network';
+import { resolveOnline, onlineForAction } from '../../utils/network';
 import { apiOrders, apiCancelOrder, apiTransferTable } from '../../api/orders';
 import { apiTables } from '../../api/tables';
 import { apiBillRequests, apiCompleteBillRequest } from '../../api/billRequests';
@@ -258,7 +258,9 @@ export default function CCDashboardScreen({ navigation }) {
   const handleComplete = async (id) => {
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!(await resolveOnline(net))) { setSnack(t('No internet — connect to complete a bill request')); return; }
+    const netOk = await onlineForAction(net);
+    if (netOk === null) return; // another tap is still checking the connection
+    if (!netOk) { setSnack(t('No internet — connect to complete a bill request')); return; }
     setCompleting(id);
     try {
       await apiCompleteBillRequest(id);
@@ -310,7 +312,9 @@ export default function CCDashboardScreen({ navigation }) {
     if (!cancelDialog) return;
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!(await resolveOnline(net))) { setSnack(t('No internet — connect to cancel an order')); setCancelDialog(null); return; }
+    const netOk = await onlineForAction(net);
+    if (netOk === null) return; // another tap is still checking the connection
+    if (!netOk) { setSnack(t('No internet — connect to cancel an order')); setCancelDialog(null); return; }
     setCancelling(true);
     try {
       await apiCancelOrder(cancelDialog.id, cancelReason.trim());
@@ -347,7 +351,9 @@ export default function CCDashboardScreen({ navigation }) {
     if (!transferDialog || !targetTable) return;
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!(await resolveOnline(net))) { setSnack(t('No internet — connect to transfer table')); setTransferDialog(null); return; }
+    const netOk = await onlineForAction(net);
+    if (netOk === null) return; // another tap is still checking the connection
+    if (!netOk) { setSnack(t('No internet — connect to transfer table')); setTransferDialog(null); return; }
     setTransferring(true);
     try {
       await apiTransferTable(transferDialog.id, targetTable.id);

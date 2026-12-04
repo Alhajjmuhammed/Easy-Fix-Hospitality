@@ -113,6 +113,26 @@ export const resolveOnline = async (state) => {
   }
 };
 
+let _actionCheck = false;   // a button's server check is running
+
+/**
+ * For buttons (void, cancel, transfer...): like resolveOnline, but while one tap is waiting
+ * for the server check, another tap returns null ("ignore this tap"). Only when NetInfo says
+ * "no internet" is there any wait; otherwise the answer is instant, exactly as before.
+ * A double tap during the wait used to send the action twice.
+ */
+export const onlineForAction = async (state) => {
+  if (isOnlineState(state)) return true;
+  if (!state || !state.isConnected) return false;
+  if (_actionCheck) return null;
+  _actionCheck = true;
+  try {
+    return await resolveOnline(state);
+  } finally {
+    _actionCheck = false;
+  }
+};
+
 /** Current online state (false if NetInfo itself fails). */
 export const isOnline = async () => {
   try {

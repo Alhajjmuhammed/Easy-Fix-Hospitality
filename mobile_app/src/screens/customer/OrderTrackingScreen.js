@@ -20,7 +20,7 @@ import { apiOrderDetail, apiCancelOrder } from '../../api/orders';
 import { apiCreateBillRequest } from '../../api/billRequests';
 import { saveOfflineBillRequest, getOrderById, cacheOrders } from '../../database/operations';
 import NetInfo from '@react-native-community/netinfo';
-import { resolveOnline } from '../../utils/network';
+import { resolveOnline, onlineForAction } from '../../utils/network';
 import { useSyncStore } from '../../store/useSyncStore';
 import { useCurrency } from '../../hooks/useCurrency';
 import OrderRatingCard from '../../components/OrderRatingCard';
@@ -193,7 +193,9 @@ export default function OrderTrackingScreen({ route }) {
   const handleCancelConfirm = async () => {
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!(await resolveOnline(net))) { setSnack(t('No internet — connect to cancel the order')); setCancelVisible(false); return; }
+    const netOk = await onlineForAction(net);
+    if (netOk === null) return; // another tap is still checking the connection
+    if (!netOk) { setSnack(t('No internet — connect to cancel the order')); setCancelVisible(false); return; }
     setCancelling(true);
     try {
       const reason = cancelReason.trim() || 'Changed mind / No longer needed';

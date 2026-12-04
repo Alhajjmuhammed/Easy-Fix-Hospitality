@@ -26,7 +26,7 @@ import {
 } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import NetInfo from '@react-native-community/netinfo';
-import { isOnline, isNetworkError, newClientId, resolveOnline } from '../../utils/network';
+import { isOnline, isNetworkError, newClientId, resolveOnline, onlineForAction } from '../../utils/network';
 import { apiOrders, apiTransferTable } from '../../api/orders';
 import { apiProcessPayment } from '../../api/payments';
 import { apiTables } from '../../api/tables';
@@ -364,7 +364,9 @@ export default function CCPaymentsScreen({ navigation }) {
     if (!selectedTableId) { setSnack(t('Please select a destination table')); return; }
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!(await resolveOnline(net))) { setSnack(t('No internet — connect to transfer table')); setTransferDialog(null); return; }
+    const netOk = await onlineForAction(net);
+    if (netOk === null) return; // another tap is still checking the connection
+    if (!netOk) { setSnack(t('No internet — connect to transfer table')); setTransferDialog(null); return; }
     setTransferring(true);
     try {
       const res = await apiTransferTable(transferDialog.id, parseInt(selectedTableId));
