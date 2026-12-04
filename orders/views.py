@@ -2217,8 +2217,9 @@ def confirm_order(request, order_id):
             return JsonResponse({'success': True, 'message': f'Order {order.order_number} is already confirmed.',
                                  'new_status': order.get_status_display()})
         if order.status != 'pending':
-            from django.http import Http404
-            raise Http404('Not pending')
+            return JsonResponse({'success': False,
+                                 'message': f'Order {order.order_number} is {order.get_status_display()}, '
+                                            f'it can no longer be confirmed. Refresh the page.'})
 
         order.status = 'confirmed'
         order.confirmed_by = request.user

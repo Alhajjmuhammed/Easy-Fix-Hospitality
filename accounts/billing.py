@@ -107,7 +107,10 @@ def record_payment(subscription, *, amount, currency, method, months, paid_on, r
         old_end, old_status = sub.subscription_end_date, sub.subscription_status
         if old_end >= today:
             period_start = old_end + timedelta(days=1)
-            new_end = add_months(old_end, months)
+            # counted from the day after the old end, minus one day: same date as before in
+            # normal months, but a month-end stays a month-end (31 Jan -> 28 Feb -> 31 Mar;
+            # it used to drift to 28 Mar, 28 Apr ...)
+            new_end = add_months(period_start, months) - timedelta(days=1)
         else:
             period_start = today
             new_end = add_months(today, months)

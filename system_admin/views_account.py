@@ -13,6 +13,7 @@ from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 
 from accounts.billing import WARN_DAYS, record_payment
 from accounts.models import AuditLog, RestaurantSubscription, SubscriptionPayment, User
@@ -107,9 +108,17 @@ def billing_detail(request, owner_id):
             for e in errors:
                 messages.error(request, e)
             return redirect('system_admin:billing_detail', owner_id=owner.id)
+        reference = (request.POST.get('reference') or '').strip()[:100]
+        # A double click / page resubmit must not record (and extend) the same payment twice.
+        if SubscriptionPayment.objects.filter(
+                subscription=sub, amount=amount, months=months, method=method, paid_on=paid_on,
+                reference=reference, recorded_by=request.user,
+                created_at__gte=timezone.now() - timedelta(minutes=2)).exists():
+            messages.warning(request, 'This payment was already recorded a moment ago. It was not recorded twice.')
+            return redirect('system_admin:billing_detail', owner_id=owner.id)
         payment = record_payment(
             sub, amount=amount, currency=currency, method=method, months=months, paid_on=paid_on,
-            recorded_by=request.user, reference=(request.POST.get('reference') or '').strip()[:100],
+            recorded_by=request.user, reference=reference,
             notes=(request.POST.get('notes') or '').strip()[:2000], plan=plan)
         sub.refresh_from_db()
         messages.success(request, f'Payment {payment.invoice_number} recorded. The subscription now runs until '
@@ -159,7 +168,7 @@ def my_profile(request):
             first = (request.POST.get('first_name') or '').strip()[:150]
             last = (request.POST.get('last_name') or '').strip()[:150]
             email = (request.POST.get('email') or '').strip()[:254]
-            phone = (request.POST.get('phone_number') or '').strip()[:20]
+            phone = (request.POST.get('phone_number') or '').strip()[:15]  # column is 15 long
             if not first:
                 messages.error(request, 'First name is required.')
             elif email and User.objects.filter(email__iexact=email).exclude(pk=user.pk).exists():

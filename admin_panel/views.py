@@ -5300,7 +5300,9 @@ def import_products_excel(request):
                     
                     # Handle availability
                     if 'is_available' in col_mapping:
-                        available_val = str(row[col_mapping['is_available']] or 'true').lower()
+                        cell = row[col_mapping['is_available']]
+                        # a FALSE / 0 cell is a real "no" (only an empty cell means available)
+                        available_val = 'true' if cell is None or not str(cell).strip() else str(cell).strip().lower()
                         product_data['is_available'] = available_val in ['true', '1', 'yes', 'available']
                     else:
                         product_data['is_available'] = True
@@ -5324,7 +5326,8 @@ def import_products_excel(request):
                         for field, value in product_data.items():
                             if field in ('description', 'available_in_stock', 'preparation_time',
                                          'is_available', 'station') and (
-                                    field not in col_mapping or not str(row[col_mapping[field]] or '').strip()):
+                                    field not in col_mapping or row[col_mapping[field]] is None
+                                    or not str(row[col_mapping[field]]).strip()):
                                 continue
                             setattr(existing_product, field, value)
                         existing_product.save()

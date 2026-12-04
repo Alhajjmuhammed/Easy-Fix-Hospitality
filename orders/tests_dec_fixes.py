@@ -130,7 +130,11 @@ class PaidOrderConfirmTests(Orders, Base):
 
     def test_confirm_of_a_served_order_is_still_refused(self):
         o = self.order(status='served')
-        self.assertFalse(web(self.K).post(f'/orders/confirm-order/{o.id}/').json()['success'])
+        d = web(self.K).post(f'/orders/confirm-order/{o.id}/').json()
+        self.assertFalse(d['success'])
+        self.assertIn('can no longer be confirmed', d['message'])  # not "An error occurred"
+        o.refresh_from_db()
+        self.assertEqual(o.status, 'served')
 
 
 # ── main owner pages ──────────────────────────────────────────────────────────
@@ -300,7 +304,7 @@ class BillingTests(Orders, Base):
         p = record_payment(self.sub, amount=D('50000'), currency='TZS', method='mobile_money', months=2,
                            paid_on=datetime.date.today(), recorded_by=self.admin, reference='MP123')
         self.sub.refresh_from_db()
-        self.assertEqual(self.sub.subscription_end_date, add_months(old_end, 2))
+        self.assertEqual(self.sub.subscription_end_date, add_months(old_end + timedelta(days=1), 2) - timedelta(days=1))
         self.assertEqual(p.period_start, old_end + timedelta(days=1))
         self.assertTrue(p.invoice_number.startswith(f'EF-{datetime.date.today().year}-'))
         self.assertEqual(self.sub.last_payment_date, datetime.date.today())
@@ -343,6 +347,37 @@ class BillingTests(Orders, Base):
         inv = c.get(f'/system-admin/billing/invoice/{p.id}/')
         self.assertContains(inv, p.invoice_number)
         self.assertContains(inv, 'Main R')
+
+    def test_month_end_renewals_do_not_drift(self):
+        # 31 Jan -> 28 Feb -> 31 Mar (it used to become 28 Mar, 28 Apr ...)
+        RestaurantSubscription.objects.filter(pk=self.sub.pk).update(subscription_end_date=datetime.date(2099, 1, 31))
+        ends = []
+        for _ in range(3):
+            self.sub.refresh_from_db()
+            record_payment(self.sub, amount=D('10'), currency='USD', method='cash', months=1,
+                           paid_on=datetime.date.today(), recorded_by=self.admin)
+            self.sub.refresh_from_db()
+            ends.append(self.sub.subscription_end_date)
+        self.assertEqual(ends, [datetime.date(2099, 2, 28), datetime.date(2099, 3, 31), datetime.date(2099, 4, 30)])
+        # an ordinary date moves by exactly the months paid
+        RestaurantSubscription.objects.filter(pk=self.sub.pk).update(subscription_end_date=datetime.date(2099, 6, 15))
+        self.sub.refresh_from_db()
+        record_payment(self.sub, amount=D('10'), currency='USD', method='cash', months=2,
+                       paid_on=datetime.date.today(), recorded_by=self.admin)
+        self.sub.refresh_from_db()
+        self.assertEqual(self.sub.subscription_end_date, datetime.date(2099, 8, 15))
+
+    def test_double_submit_records_the_payment_once(self):
+        self.set_end(3)
+        c = web(self.admin)
+        data = {'amount': '100', 'currency': 'USD', 'months': '1', 'paid_on': datetime.date.today().isoformat(),
+                'method': 'cash', 'reference': 'R-1'}
+        c.post(f'/system-admin/billing/{self.M.id}/', data)
+        c.post(f'/system-admin/billing/{self.M.id}/', data)
+        self.assertEqual(SubscriptionPayment.objects.count(), 1)
+        # a different payment right after is recorded
+        c.post(f'/system-admin/billing/{self.M.id}/', {**data, 'reference': 'R-2'})
+        self.assertEqual(SubscriptionPayment.objects.count(), 2)
 
     def test_bad_payment_input_is_refused(self):
         c = web(self.admin)
@@ -405,6 +440,14 @@ class AdminAccountTests(Base):
                                              'email': 'asha@example.com'})
         self.admin.refresh_from_db()
         self.assertEqual((self.admin.first_name, self.admin.email), ('Asha', 'asha@example.com'))
+
+    def test_long_phone_is_cut_to_the_column_size(self):
+        r = web(self.admin).post('/system-admin/my-profile/', {
+            'action': 'update_profile', 'first_name': 'A', 'last_name': 'B', 'email': 'a@example.com',
+            'phone_number': '+255 712 345 678 9'})
+        self.assertEqual(r.status_code, 302)
+        self.admin.refresh_from_db()
+        self.assertLessEqual(len(self.admin.phone_number), 15)
 
     def test_password_change_needs_the_current_password(self):
         c = web(self.admin)

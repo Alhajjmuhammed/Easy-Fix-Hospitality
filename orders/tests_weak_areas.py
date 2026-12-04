@@ -302,6 +302,13 @@ class MenuImportExportTests(Two):
         self.assertEqual(self.food.price, D('1200.00'))
         self.assertEqual((self.food.available_in_stock, self.food.description, self.food.station), (10, 'd', 'kitchen'))
 
+    def test_excel_zero_stock_and_false_available_are_applied(self):
+        # openpyxl gives a 0 cell as int 0 and FALSE as bool False: real values, not empty cells
+        f = self.xlsx([['Pilau', 'd', 'Food', '', 1000, 0, False, 15, 'kitchen']])
+        web(self.M).post(self.URL + 'import-excel/', {'excel_file': f})
+        self.food.refresh_from_db()
+        self.assertEqual((self.food.available_in_stock, self.food.is_available), (0, False))
+
     def test_csv_price_list_keeps_stock_and_counts_updates_as_updates(self):
         f = SimpleUploadedFile('p.csv', b'name,main_category,price\nPilau,Food,1300\nChapati,Food,300\n', content_type='text/csv')
         r = web(self.M).post(self.URL + 'import-csv/', {'csv_file': f}, follow=True)
