@@ -115,6 +115,31 @@ class PaidOrderConfirmTests(Orders, Base):
         o.refresh_from_db()
         self.assertEqual(o.status, 'confirmed')
 
+    def test_customer_paid_delivery_waits_for_the_restaurant(self):
+        o = Order.objects.create(order_number='DF-DEL', ordered_by=self.cust, restaurant_owner=self.M,
+                                 order_type='delivery', status='pending', total_amount=D('1000.00'))
+        self.assertEqual(self.pay(o).status, 'pending')
+        # a delivery order entered by staff still confirms on payment
+        s = Order.objects.create(order_number='DF-DEL2', ordered_by=self.C, restaurant_owner=self.M,
+                                 order_type='pickup', status='pending', total_amount=D('1000.00'))
+        self.assertEqual(self.pay(s).status, 'confirmed')
+
+    def test_auto_confirm_tells_open_screens_and_the_customer(self):
+        from unittest import mock
+        o = Order.objects.create(order_number='DF-QR', table_info=self.T, ordered_by=self.cust,
+                                 status='pending', total_amount=D('1000.00'))
+        sent = []
+
+        class Layer:
+            async def group_send(self, group, msg):
+                sent.append((group, msg['status']))
+        with mock.patch('channels.layers.get_channel_layer', return_value=Layer()),                 mock.patch('orders.push.notify_customer_status') as push,                 self.captureOnCommitCallbacks(execute=True):
+            self.pay(o)
+        self.assertIn((f'order_{o.id}', 'confirmed'), sent)
+        self.assertTrue(any(g.startswith('restaurant_') for g, _ in sent))
+        push.assert_called_once()
+        self.assertEqual(push.call_args[0][1], 'confirmed')
+
     def test_confirm_on_a_screen_that_had_not_refreshed_is_not_an_error(self):
         o = self.pay(self.order())
         for path in (f'/orders/confirm-order/{o.id}/',):
@@ -381,7 +406,7 @@ class BillingTests(Orders, Base):
 
     def test_bad_payment_input_is_refused(self):
         c = web(self.admin)
-        for bad in ({'amount': '-5'}, {'months': '0'}, {'months': '99'},
+        for bad in ({'amount': '-5'}, {'months': '0'}, {'months': '99'}, {'currency': '12'}, {'currency': 'US'},
                     {'paid_on': (datetime.date.today() + timedelta(days=3)).isoformat()}, {'method': 'gold'}):
             data = {'amount': '10', 'currency': 'USD', 'months': '1', 'paid_on': datetime.date.today().isoformat(),
                     'method': 'cash'}
@@ -477,6 +502,17 @@ class AdminAccountTests(Base):
         self.assertEqual(r['Location'], '/')
         self.M.refresh_from_db()
         self.assertEqual(self.M.language, 'en')
+
+    def test_language_switch_from_another_website_changes_nothing(self):
+        c = web(self.M)
+        c.get('/language/', {'language': 'sw'}, HTTP_REFERER='https://evil.example/page')
+        c.post('/language/', {'language': 'sw'}, HTTP_ORIGIN='https://evil.example')
+        self.M.refresh_from_db()
+        self.assertNotEqual(self.M.language, 'sw')
+        # our own pages still switch it
+        c.post('/language/', {'language': 'sw'}, HTTP_ORIGIN='http://testserver')
+        self.M.refresh_from_db()
+        self.assertEqual(self.M.language, 'sw')
 
     @override_settings(MEDIA_ROOT=__import__('tempfile').mkdtemp())
     def test_app_latest_version(self):

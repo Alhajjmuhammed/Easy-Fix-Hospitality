@@ -100,7 +100,9 @@ def billing_detail(request, owner_id):
         method = request.POST.get('method') or 'cash'
         if method not in dict(SubscriptionPayment.METHOD_CHOICES):
             errors.append('Choose how it was paid.')
-        currency = (request.POST.get('currency') or '').strip().upper()[:3] or owner.currency_code or 'USD'
+        currency = (request.POST.get('currency') or '').strip().upper() or owner.currency_code or 'USD'
+        if not (len(currency) == 3 and currency.isascii() and currency.isalpha()):
+            errors.append('Currency must be a 3-letter code, e.g. TZS, KES, USD.')
         plan = request.POST.get('plan') or None
         if plan and plan not in dict(RestaurantSubscription.SUBSCRIPTION_PLAN_CHOICES):
             errors.append('Choose a valid plan.')

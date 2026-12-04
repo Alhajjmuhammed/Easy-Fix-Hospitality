@@ -21,7 +21,8 @@ def _payment_status_changed(sender, instance, created, update_fields=None, **kwa
     instance._loaded_payment_status = instance.payment_status
     if old == instance.payment_status or (not created and old is None):
         return
-    if instance.payment_status == 'paid' and instance.status == 'pending' and not _is_marketplace(instance):
+    if (instance.payment_status == 'paid' and instance.status == 'pending'
+            and not _is_marketplace(instance) and not _customer_remote_order(instance)):
         _confirm_paid_order(instance)
     if instance.payment_status == 'paid' or old == 'paid':
         from cashier.loyalty import sync_order_points  # never raises
@@ -42,12 +43,24 @@ def _is_marketplace(order):
     return MarketplaceOrder.objects.filter(order_id=order.pk).exists()
 
 
+def _customer_remote_order(order):
+    """A delivery / pickup order the customer placed (and paid) in the app: the restaurant
+    still accepts it itself (owner's decision, Dec 2026), so paying does not confirm it.
+    Dine-in and staff-entered orders confirm on payment as before."""
+    if order.order_type not in ('delivery', 'pickup'):
+        return False
+    customer = order.ordered_by
+    role = getattr(getattr(customer, 'role', None), 'name', None) if customer else None
+    return role == 'customer'
+
+
 def _confirm_paid_order(order):
     """
     A fully paid order that is still Pending becomes Confirmed (Dec 2026, owner's decision):
     most restaurants take the money first and never press Confirm, which left thousands of
-    paid orders in Pending. Only the status changes: nothing is printed or sent, stock is the
-    same for both statuses, and the table rules are unchanged (a paid order holds no table).
+    paid orders in Pending. Only the status changes: nothing is printed, stock is the same for
+    both statuses, and the table rules are unchanged (a paid order holds no table). Open screens
+    and the customer are told after the payment is saved (_announce_auto_confirm).
     The instance is updated too, so a later save() in the same request keeps Confirmed.
     """
     from django.utils import timezone
@@ -58,6 +71,47 @@ def _confirm_paid_order(order):
         order._loaded_status = 'confirmed'
         if not order.confirmed_at:
             order.confirmed_at = now
+        transaction.on_commit(lambda: _announce_auto_confirm(order.pk), robust=True)
+
+
+def _announce_auto_confirm(order_id):
+    """After the payment is saved: open screens (kitchen, cashier, customer tracking) see
+    Confirmed at once, and the customer gets the usual "confirmed" push. No SMS: the customer
+    has just had the payment text. Never raises."""
+    import logging
+    log = logging.getLogger(__name__)
+    try:
+        order = Order.objects.select_related('ordered_by', 'table_info').get(pk=order_id)
+    except Order.DoesNotExist:
+        return
+    if order.status != 'confirmed':
+        return
+    try:
+        from asgiref.sync import async_to_sync
+        from channels.layers import get_channel_layer
+        from django.utils import timezone
+        layer = get_channel_layer()
+        if layer is not None:
+            msg = {'type': 'order_status_update', 'order_id': order.id, 'order_number': order.order_number,
+                   'status': order.status, 'status_display': order.get_status_display(),
+                   'updated_by': 'Payment', 'timestamp': timezone.now().isoformat()}
+            async_to_sync(layer.group_send)(f'order_{order.id}', {**msg, 'message': f'Order {order.order_number} confirmed'})
+            owner_id = None
+            if order.ordered_by:
+                owner_id = getattr(order.ordered_by, 'owner_id', None) or (
+                    order.ordered_by.id if order.ordered_by.is_owner() else None)
+            if not owner_id and order.table_info:
+                owner_id = getattr(order.table_info, 'owner_id', None)
+            owner_id = owner_id or order.restaurant_owner_id
+            if owner_id:
+                async_to_sync(layer.group_send)(f'restaurant_{owner_id}', msg)
+    except Exception:
+        log.warning('Auto-confirm screen update failed for order %s', order_id, exc_info=True)
+    try:
+        from .push import notify_customer_status
+        notify_customer_status(order, 'confirmed')
+    except Exception:
+        log.warning('Auto-confirm customer push failed for order %s', order_id, exc_info=True)
 
 
 @receiver(post_save, sender=Order)
