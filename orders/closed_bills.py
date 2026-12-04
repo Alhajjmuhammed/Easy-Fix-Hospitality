@@ -89,26 +89,40 @@ def switch_applies(restaurant):
 
 def revoke_staff_reports(restaurant):
     """Switch turned on: cashier / customer care lose the reports in this restaurant's Staff
-    Permissions; the owner ticks them again for whoever may see reports."""
+    Permissions; the owner ticks them again for whoever may see reports. What was taken away
+    is remembered on the restaurant, so turning the switch off gives back exactly that."""
     from accounts.models import RolePermissionSet
     if not switch_applies(restaurant):
         return
     owner = owner_of_restaurant(restaurant)
+    revoked = {}
     for rps in RolePermissionSet.objects.filter(owner=owner, role_name__in=HIDE_ROLES):
-        rps.features.remove(*rps.features.filter(slug__in=REPORT_FEATURES))
+        had = list(rps.features.filter(slug__in=REPORT_FEATURES))
+        if had:
+            rps.features.remove(*had)
+        revoked[str(rps.pk)] = sorted(f.slug for f in had)   # every set there now ([] = had none)
+    restaurant.hide_paid_revoked = revoked
+    restaurant.save(update_fields=['hide_paid_revoked'])
 
 
 def restore_staff_reports(restaurant):
-    """Switch turned off: cashier / customer care get back the report features their role has
-    by default (as before the switch was turned on)."""
+    """Switch turned off: cashier / customer care get back the reports the switch took away
+    (not ones the owner had removed before it was turned on). Permission sets made while the
+    switch was on were made without reports, so they get their role's default reports."""
     from accounts.models import Feature, RolePermissionSet
     from accounts.permissions_defaults import DEFAULT_ROLE_FEATURES
     if not switch_applies(restaurant):
         return
     owner = owner_of_restaurant(restaurant)
+    revoked = restaurant.hide_paid_revoked
     for rps in RolePermissionSet.objects.filter(owner=owner, role_name__in=HIDE_ROLES):
-        slugs = [s for s in REPORT_FEATURES if s in DEFAULT_ROLE_FEATURES.get(rps.role_name, [])]
+        if revoked is not None and str(rps.pk) in revoked:
+            slugs = [s for s in revoked[str(rps.pk)] if s in REPORT_FEATURES]
+        else:   # made while the switch was on (or switched on before this was remembered)
+            slugs = [s for s in REPORT_FEATURES if s in DEFAULT_ROLE_FEATURES.get(rps.role_name, [])]
         rps.features.add(*Feature.objects.filter(slug__in=slugs))
+    restaurant.hide_paid_revoked = None
+    restaurant.save(update_fields=['hide_paid_revoked'])
 
 
 def hide_after_hours(user):
@@ -130,6 +144,7 @@ def closed_before(cut, prefix=''):
     still_needed = Q(**{f'{p}status__in': STILL_OPEN_STATUSES}) | (
         Q(**{f'{p}status__in': KITCHEN_STATUSES}) & (
             Q(**{f'{p}order_type__in': ('delivery', 'pickup')})
+            | Q(**{f'{p}marketplace_order__isnull': False})        # EasyFix Marketplace order
             | Q(**{f'{p}table_info__marketplace_link__isnull': False})))
     return Q(**{f'{p}payment_status__in': CLOSED_STATUSES}) & ~still_needed & (
         Q(**{f'{p}paid_at__lt': cut}) | Q(**{f'{p}paid_at__isnull': True, f'{p}created_at__lt': cut}))

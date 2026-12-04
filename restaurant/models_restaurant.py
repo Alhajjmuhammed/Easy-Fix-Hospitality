@@ -305,6 +305,9 @@ class Restaurant(models.Model):
     hide_paid_after_hours = models.PositiveSmallIntegerField(
         default=1, validators=[MinValueValidator(1), MaxValueValidator(72)],
         help_text="Hours after payment before a paid order is hidden (1-72)")
+    # What turning the switch on took away: {"<permission set id>": ["view_reports", ...]}.
+    # Turning it off gives back exactly these (not reports the owner had removed before).
+    hide_paid_revoked = models.JSONField(null=True, blank=True, editable=False)
 
     def open_owner(self):
         """

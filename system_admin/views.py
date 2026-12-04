@@ -1030,7 +1030,10 @@ def edit_restaurant(request, restaurant_id):
             # Validation
             errors = []
             if not 1 <= hide_paid_after_hours <= 72:
-                errors.append('Hide paid orders after: enter 1 to 72 hours.')
+                if hide_paid_orders:
+                    errors.append('Hide paid orders after: enter 1 to 72 hours.')
+                else:   # switch off: a bad hours box never blocks saving the rest
+                    hide_paid_after_hours = restaurant_model.hide_paid_after_hours or 1
             if hide_paid_orders and not restaurant_model.hide_paid_orders:
                 from orders.closed_bills import switch_applies
                 if not switch_applies(restaurant_model):

@@ -307,10 +307,25 @@ def _list_orders(request):
         if statuses:
             qs = qs.filter(status__in=statuses)
 
+    # with_counts=1 (customer care home): the day's figures over ALL matching orders, counted
+    # before closed bills are hidden and before the 100-row limit, the same way the website does
+    counts = None
+    if request.GET.get('with_counts') == '1':
+        from django.db.models import Count
+        counts = Order.objects.filter(pk__in=qs.values('pk')).aggregate(
+            total=Count('id'),
+            pending=Count('id', filter=Q(status__in=['pending', 'confirmed'])),
+            completed=Count('id', filter=Q(status__in=['served', 'delivered'])),
+            cancelled=Count('id', filter=Q(status='cancelled')),
+        )
+
     from orders.closed_bills import hide_closed
     qs = hide_closed(qs, user)  # restaurant switch: closed bills leave cashier / customer care after X hours
     qs = qs.order_by('-created_at')[:100]
-    return Response({'orders': OrderSerializer(qs, many=True, context={'request': request}).data})
+    data = {'orders': OrderSerializer(qs, many=True, context={'request': request}).data}
+    if counts is not None:
+        data['counts'] = counts
+    return Response(data)
 
 
 def _place_order(request):

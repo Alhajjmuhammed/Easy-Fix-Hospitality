@@ -107,6 +107,18 @@ class ClosedBillsTests(Base):
         self.assertIn(recent.id, pay_orders)
         self.assertEqual(self.api(self.C).get('/api/v1/auth/me/').json()['hide_paid_after_hours'], 1)
 
+    def test_day_counts_include_hidden_bills(self):
+        """Customer care home figures (app): every order of today, also the hidden paid ones."""
+        self.switch(True, 1)
+        old = self.order(paid_hours_ago=2)
+        self.order(status='pending')
+        self.order(status='cancelled')
+        res = self.api(self.CC).get('/api/v1/orders/?period=today&with_counts=1').json()
+        self.assertNotIn(old.id, [x['id'] for x in res['orders']])
+        self.assertEqual(res['counts'], {'total': 3, 'pending': 1, 'completed': 1, 'cancelled': 1})
+        # without the flag the answer is as before (the app installed today ignores it anyway)
+        self.assertNotIn('counts', self.api(self.CC).get('/api/v1/orders/?period=today').json())
+
     def test_paid_orders_still_needing_staff_stay(self):
         # paid first, not accepted yet (Marketplace, customer-paid delivery) or on the road
         self.switch(True, 1)
@@ -202,6 +214,59 @@ class ClosedBillsTests(Base):
         self.assertFalse(self.R.hide_paid_orders)
         self.assertTrue(User.objects.get(pk=self.C.pk).has_feature('view_reports'))
         self.assertTrue(User.objects.get(pk=self.CC.pk).has_feature('view_reports'))
+
+    def admin_edit(self, admin, **extra):
+        data = {'restaurant_name': 'Main R', 'phone_number': '0712000000', 'address': 'a',
+                'username': self.M.username, 'email': 'owner@example.com', 'first_name': 'O', 'last_name': 'W',
+                'subscription_start_date': '2026-01-01', 'subscription_end_date': '2099-01-01',
+                'subscription_status': 'active', 'is_active': 'true', 'hide_paid_after_hours': '1'}
+        data.update(extra)
+        r = web(admin).post(f'/system-admin/edit-restaurant/{self.R.id}/', data)
+        self.R.refresh_from_db()
+        return r
+
+    def test_turning_it_off_keeps_the_owners_own_choices(self):
+        web(self.M).get('/admin-panel/roles-permissions/')
+        view = Feature.objects.get(slug='view_reports')
+        # before the switch: the owner had taken reports away from cashiers on purpose
+        RolePermissionSet.objects.get(owner=self.M, role_name='cashier').features.remove(view)
+        admin = self.admin_turns_switch_on()
+        self.assertFalse(User.objects.get(pk=self.CC.pk).has_feature('view_reports'))
+        self.admin_edit(admin)                      # switch off
+        self.assertFalse(self.R.hide_paid_orders)
+        self.assertIsNone(self.R.hide_paid_revoked)
+        self.assertFalse(User.objects.get(pk=self.C.pk).has_feature('view_reports'))   # stays as the owner set it
+        self.assertTrue(User.objects.get(pk=self.CC.pk).has_feature('view_reports'))  # given back
+        # a second on/off round works the same
+        self.admin_edit(admin, hide_paid_orders='on')
+        self.assertTrue(self.R.hide_paid_orders)
+        self.assertFalse(User.objects.get(pk=self.CC.pk).has_feature('view_reports'))
+        self.admin_edit(admin)
+        self.assertFalse(User.objects.get(pk=self.C.pk).has_feature('view_reports'))
+        self.assertTrue(User.objects.get(pk=self.CC.pk).has_feature('view_reports'))
+
+    def test_bad_hours_never_block_saving_when_the_switch_is_off(self):
+        admin = User.objects.create_user('sysadmin', password=PW, role=role('administrator'), is_staff=True)
+        self.R.hide_paid_after_hours = 5
+        self.R.save(update_fields=['hide_paid_after_hours'])
+        self.admin_edit(admin, hide_paid_after_hours='abc', address='new address')
+        self.assertEqual((self.R.address, self.R.hide_paid_after_hours), ('new address', 5))
+        # with the switch being turned on the hours must be right
+        self.admin_edit(admin, hide_paid_orders='on', hide_paid_after_hours='0')
+        self.assertFalse(self.R.hide_paid_orders)
+
+    def test_marketplace_order_being_cooked_stays_without_its_table(self):
+        from marketplace_link.models import MarketplaceLink, MarketplaceOrder
+        self.switch(True, 1)
+        o = self.order(paid_hours_ago=3, status='preparing')
+        Order.objects.filter(pk=o.pk).update(status='preparing')
+        link = MarketplaceLink.objects.create(restaurant=self.R, owner=self.M)    # no table (removed)
+        MarketplaceOrder.objects.create(order=o, link=link, marketplace_order='MP-1')
+        ids = [x['id'] for x in self.api(self.C).get('/api/v1/orders/').json()['orders']]
+        self.assertIn(o.id, ids)
+        Order.objects.filter(pk=o.pk).update(status='served')
+        ids = [x['id'] for x in self.api(self.C).get('/api/v1/orders/').json()['orders']]
+        self.assertNotIn(o.id, ids)
 
     def test_branch_run_by_the_main_owner_never_touches_the_main_restaurant(self):
         from orders.closed_bills import revoke_staff_reports, switch_applies

@@ -2,6 +2,11 @@ import client from './client';
 
 export const apiOrders = (params = {}) =>
   client.get('/orders/', { params }).then((r) => r.data.orders);
+/** Orders plus the day's figures counted over all of them ({orders, counts}; counts is
+ *  missing on a server that does not send it yet). */
+export const apiOrdersWithCounts = (params = {}) =>
+  client.get('/orders/', { params: { ...params, with_counts: '1' } })
+    .then((r) => ({ orders: r.data.orders, counts: r.data.counts || null }));
 export const apiOrderDetail = (orderId) =>
   client.get(`/orders/${orderId}/`).then((r) => r.data.order);
 /** Staff a meal can be recorded for: [{id, name, role}] (owner/manager or with permission). */

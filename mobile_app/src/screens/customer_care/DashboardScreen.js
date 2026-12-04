@@ -18,7 +18,7 @@ import {
 } from 'react-native-paper';
 import NetInfo from '@react-native-community/netinfo';
 import { resolveOnline, onlineForAction } from '../../utils/network';
-import { apiOrders, apiCancelOrder, apiTransferTable } from '../../api/orders';
+import { apiOrdersWithCounts, apiCancelOrder, apiTransferTable } from '../../api/orders';
 import { apiTables } from '../../api/tables';
 import { apiBillRequests, apiCompleteBillRequest } from '../../api/billRequests';
 import { getOrders, cacheOrders, getOfflinePendingOrders, deleteOfflineOrder, getSyncMeta, setSyncMeta } from '../../database/operations';
@@ -37,6 +37,16 @@ import { printReceipt, isPrinterUnreachable } from '../../utils/printer';
 import { STATUS_COLORS } from '../../constants/statusColors';
 import { useT } from '../../i18n';
 import { useScreenPolling, useRefreshAfterSync } from '../../hooks/useScreenPolling';
+
+/** The home screen's day figures for a list of orders. */
+function countOrders(list = []) {
+  return {
+    total:     list.length,
+    pending:   list.filter((o) => ['pending', 'confirmed'].includes(o.status)).length,
+    completed: list.filter((o) => o.status === 'served' || o.status === 'delivered').length,
+    cancelled: list.filter((o) => o.status === 'cancelled').length,
+  };
+}
 
 function stringToColor(str = '') {
   const PALETTE = ['#2c3e50', '#AD1457', '#6A1B9A', '#00838F', '#2E7D32', '#E65100', '#4527A0', '#37474F'];
@@ -191,11 +201,11 @@ export default function CCDashboardScreen({ navigation }) {
         // 403. That must only leave this list empty — it used to fail the whole screen and
         // show "Offline" while the phone was online.
         const [ordersData, billData] = await Promise.all([
-          apiOrders({ period: 'today' }),
+          apiOrdersWithCounts({ period: 'today' }),
           apiBillRequests().catch((e) => (e?.response ? { bill_requests: [] } : null)),
         ]);
         if (!mountedRef.current) return;
-        const orders = Array.isArray(ordersData) ? ordersData : [];
+        const orders = Array.isArray(ordersData?.orders) ? ordersData.orders : [];
         const allOrders = [...offlinePending, ...orders];
         // no answer for bill requests (connection dropped): keep showing today's saved list
         setBillRequests(billData ? (billData.bill_requests || []) : (await loadCachedBillRequests()).filter(isToday));
@@ -203,12 +213,16 @@ export default function CCDashboardScreen({ navigation }) {
           try { await setSyncMeta(BILL_CACHE_KEY, JSON.stringify(billData.bill_requests || [])); } catch { /* best-effort */ }
         }
         setRecentOrders(allOrders.slice(0, 10));
-        setStats({
-          total:     allOrders.length,
-          pending:   allOrders.filter((o) => ['pending', 'confirmed'].includes(o.status)).length,
-          completed: allOrders.filter((o) => o.status === 'served' || o.status === 'delivered').length,
-          cancelled: allOrders.filter((o) => o.status === 'cancelled').length,
-        });
+        // The server counts ALL of today's orders (also paid bills the restaurant hides after
+        // X hours, and past the 100 it sends); orders still waiting on this phone are added
+        const c = ordersData?.counts;
+        const local = countOrders(offlinePending);
+        setStats(c ? {
+          total:     (c.total || 0)     + local.total,
+          pending:   (c.pending || 0)   + local.pending,
+          completed: (c.completed || 0) + local.completed,
+          cancelled: (c.cancelled || 0) + local.cancelled,
+        } : countOrders(allOrders));
         setIsOffline(false);
         try { await cacheOrders(orders); } catch { /* best-effort */ }
       } else {
@@ -217,12 +231,7 @@ export default function CCDashboardScreen({ navigation }) {
         const allOrders = [...offlinePending, ...cached];
         setRecentOrders(allOrders.slice(0, 10));
         setBillRequests((await loadCachedBillRequests()).filter(isToday));
-        setStats({
-          total:     allOrders.length,
-          pending:   allOrders.filter((o) => ['pending', 'confirmed'].includes(o.status)).length,
-          completed: allOrders.filter((o) => o.status === 'served' || o.status === 'delivered').length,
-          cancelled: allOrders.filter((o) => o.status === 'cancelled').length,
-        });
+        setStats(countOrders(allOrders));
         setIsOffline(true);
       }
     } catch (err) {
@@ -233,12 +242,7 @@ export default function CCDashboardScreen({ navigation }) {
         const allOrders = [...offlinePending, ...cached];
         setRecentOrders(allOrders.slice(0, 10));
         setBillRequests((await loadCachedBillRequests()).filter(isToday));
-        setStats({
-          total:     allOrders.length,
-          pending:   allOrders.filter((o) => ['pending', 'confirmed'].includes(o.status)).length,
-          completed: allOrders.filter((o) => o.status === 'served' || o.status === 'delivered').length,
-          cancelled: allOrders.filter((o) => o.status === 'cancelled').length,
-        });
+        setStats(countOrders(allOrders));
       } catch {
         if (mountedRef.current) { setRecentOrders([]); setBillRequests([]); }
       }
