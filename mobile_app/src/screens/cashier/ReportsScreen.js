@@ -149,7 +149,9 @@ export default function CashierReportsScreen({ mode = 'cashier' }) {
     } catch (err) {
       if (!mountedRef.current) return;
       if (err?.response?.status === 403) {
-        // Not allowed to see this report: say so (the server was reached)
+        // Not allowed to see this report: say so (the server was reached), and forget the
+        // saved copy so it is not shown offline either
+        setSyncMeta(cacheKey, '').catch(() => {});
         setData(null);
         setOfflineOrders([]);
         setIsOffline(false);

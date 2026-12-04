@@ -226,8 +226,9 @@ export const saveTables = async (tables) => {
 };
 
 /** Ids of tables held by a new dine-in order saved on this phone and not sent yet. */
+// ('error' too: a refused order stays in the queue and is sent again, until staff delete it)
 const UNSENT_TABLE_ORDERS_SQL = `SELECT table_id FROM offline_orders
-  WHERE sync_status = 'pending' AND table_id IS NOT NULL
+  WHERE sync_status IN ('pending', 'error') AND table_id IS NOT NULL
     AND existing_order_id IS NULL AND staff_meal_json IS NULL
     AND (order_type IS NULL OR order_type = 'dine-in')`;
 

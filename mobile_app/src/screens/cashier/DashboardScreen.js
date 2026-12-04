@@ -215,12 +215,17 @@ export default function CashierDashboardScreen({ navigation }) {
     if (!payDialog || !amount) return;
     const parsed = parseFloat(amount);
     if (isNaN(parsed) || parsed <= 0) { setSnack('Enter a valid amount'); return; }
+    if (paying) return;              // a second tap while this payment is being made
+    setPaying(true);                 // before the connection check (up to 5 s): no second payment
     if (method === 'loyalty') {
       // Points are checked and taken by the server, so they can't be used offline
       const onlineNow = await isOnline();
-      if (payDialog._is_offline_pending || !onlineNow) { setSnack('Loyalty points need an internet connection'); return; }
+      if (payDialog._is_offline_pending || !onlineNow) {
+        if (mountedRef.current) setPaying(false);
+        setSnack('Loyalty points need an internet connection');
+        return;
+      }
     }
-    setPaying(true);
     try {
       if (payDialog._is_offline_pending) {
         await saveOfflinePaymentForOfflineOrder({
