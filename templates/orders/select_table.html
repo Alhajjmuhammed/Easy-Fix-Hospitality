@@ -131,8 +131,8 @@
                     {% csrf_token %}
                     <input type="hidden" name="table_id" id="selectedTableId">
                     
-                    <!-- Tables Grid -->
-                    <div class="row g-3 mb-4">
+                    <!-- Tables Grid (refreshed every 20 s, see below) -->
+                    <div class="row g-3 mb-4" id="tablesGrid">
                         {% for table in available_tables %}
                             <div class="col-3 col-md-4 col-lg-3 col-xl-2">
                                 <div class="table-card {% if table.is_truly_available %}available{% else %}occupied{% endif %}" 
@@ -289,6 +289,30 @@ let isTableAvailable = true;
 document.addEventListener('DOMContentLoaded', function() {
     confirmationModal = new bootstrap.Modal(document.getElementById('confirmationModal'));
 });
+
+// Tables freed, paid or taken on another screen (phone, cashier, owner) turn right here without
+// reloading: every 20 s while this page is visible, and at once when the tab is shown again.
+// Skipped while the confirmation box is open; any failure keeps the tables as they are.
+(function () {
+    var busy = false;
+    function refreshTables() {
+        var grid = document.getElementById('tablesGrid');
+        var modal = document.getElementById('confirmationModal');
+        if (!grid || busy || document.hidden || (modal && modal.classList.contains('show'))) return;
+        busy = true;
+        fetch(window.location.href, {credentials: 'same-origin'})
+            .then(function (r) { return r.ok && !r.redirected ? r.text() : null; })
+            .then(function (html) {
+                if (!html || (modal && modal.classList.contains('show'))) return;
+                var fresh = new DOMParser().parseFromString(html, 'text/html').getElementById('tablesGrid');
+                if (fresh && fresh.innerHTML !== grid.innerHTML) grid.innerHTML = fresh.innerHTML;
+            })
+            .catch(function () {})
+            .then(function () { busy = false; });
+    }
+    setInterval(refreshTables, 20000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshTables(); });
+})();
 
 function selectTable(tableId, tableNumber, isAvailable) {
     selectedTable = {id: tableId, number: tableNumber};

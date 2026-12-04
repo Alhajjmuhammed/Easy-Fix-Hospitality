@@ -17,7 +17,7 @@ import {
 } from 'react-native-paper';
 import NetInfo from '@react-native-community/netinfo';
 import { resolveOnline } from '../../utils/network';
-import { useFocusEffect } from '@react-navigation/native';
+import { useScreenPolling } from '../../hooks/useScreenPolling';
 import { apiTables } from '../../api/tables';
 import { getTables, saveTables, getUnsentOrderTableIds } from '../../database/operations';
 import { useCartStore } from '../../store/useCartStore';
@@ -86,17 +86,10 @@ export default function TableSelectionScreen({ navigation }) {
     }
   }, [restaurantId]);
 
-  useEffect(() => {
-    loadTables();
-  }, [loadTables]);
-
-  // The Order tab stays open in the background: refresh the tables every time it is shown
-  // again, so a table paid / taken elsewhere is right (it used to keep the first list).
-  const firstFocus = useRef(true);
-  useFocusEffect(useCallback(() => {
-    if (firstFocus.current) { firstFocus.current = false; return; }   // the load above covers the first show
-    loadTables(true);
-  }, [loadTables]));
+  // Load now; refresh when the screen is shown again (the Order tab stays open in the
+  // background) and every 20 s while it is on top, so a table paid, freed or taken on another
+  // phone or on the website turns right without leaving the screen.
+  useScreenPolling(loadTables, 20_000);
 
   const [pulling, setPulling] = useState(false);
   const onPull = useCallback(async () => {
