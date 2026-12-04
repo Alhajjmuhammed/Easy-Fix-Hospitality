@@ -54,6 +54,7 @@ export default function CCReportsScreen() {
   const [isOffline,      setIsOffline]      = useState(false);
   const [offlineOrders,  setOfflineOrders]  = useState([]);
   const [cacheTimestamp, setCacheTimestamp] = useState(null);
+  const [denied,         setDenied]         = useState('');   // server said: not allowed
   const [selectedPids,   setSelectedPids]   = useState([]);
   const [tempPids,       setTempPids]       = useState([]);
   const [showPicker,     setShowPicker]     = useState(false);
@@ -108,6 +109,7 @@ export default function CCReportsScreen() {
         const params = { period };
         if (effectivePids.length > 0) params.product_ids = effectivePids.join(',');
         const res = await client.get('/reports/cc/', { params });
+        setDenied('');
         setData(res.data);
         setIsOffline(false);
         setCacheTimestamp(null);
@@ -119,7 +121,16 @@ export default function CCReportsScreen() {
           setSyncMeta('cc_report_cache_period', period),
         ]);
       }
-    } catch {
+    } catch (err) {
+      if (err?.response?.status === 403) {
+        // Not allowed (owner's permission): say so, and never show the saved report instead
+        setData(null);
+        setOfflineOrders([]);
+        setIsOffline(false);
+        setDenied(err.response?.data?.error || err.response?.data?.detail || 'You do not have permission to view these reports.');
+        setSyncMeta('cc_report_cache', '').catch(() => {});
+        return;
+      }
       try {
         const [cached, cachedTs, pending] = await Promise.all([
           getSyncMeta('cc_report_cache'),
@@ -164,6 +175,22 @@ export default function CCReportsScreen() {
       <View style={styles.center}>
         <ActivityIndicator size="large" />
       </View>
+    );
+  }
+
+  if (denied) {
+    return (
+      <ScrollView
+        contentContainerStyle={[styles.center, { flexGrow: 1, padding: 16 }]}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchReport(true); }} />}
+      >
+        <MaterialCommunityIcons name="lock-outline" size={48} color="#C62828" />
+        <Text variant="bodyLarge" style={{ marginTop: 12, textAlign: 'center' }}>
+          {t(denied)}
+        </Text>
+        {/* The day summary has its own permission: it may be allowed without the reports */}
+        <DaySummaryButton style={{ marginHorizontal: 0, marginTop: 24, alignSelf: 'stretch' }} />
+      </ScrollView>
     );
   }
 

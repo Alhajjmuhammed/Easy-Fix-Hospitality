@@ -68,7 +68,9 @@ class Command(BaseCommand):
                     role_name=role_name,
                 )
                 if was_created or reset:
-                    feature_objs = [feature_cache[s] for s in defaults if s in feature_cache]
+                    from orders.closed_bills import default_features
+                    feature_objs = [feature_cache[s] for s in default_features(owner, role_name, defaults)
+                                    if s in feature_cache]
                     rps.features.set(feature_objs)
                     if was_created:
                         created_total += 1

@@ -297,6 +297,15 @@ class Restaurant(models.Model):
         default=120, validators=[MinValueValidator(15), MaxValueValidator(720)],
         help_text="How long a booking holds its table (used to warn about double-booking)")
 
+    # Closed bills (set by the system admin, off by default): cashier and customer care stop
+    # seeing an order this many hours after it was fully paid; they see the open bills only.
+    # Owners and managers always see everything. Nothing is deleted.
+    hide_paid_orders = models.BooleanField(
+        default=False, help_text="Hide paid orders from cashier and customer care after some hours")
+    hide_paid_after_hours = models.PositiveSmallIntegerField(
+        default=1, validators=[MinValueValidator(1), MaxValueValidator(72)],
+        help_text="Hours after payment before a paid order is hidden (1-72)")
+
     def open_owner(self):
         """
         The owner account if customers may use this restaurant right now, else None

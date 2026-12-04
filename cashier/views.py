@@ -30,6 +30,7 @@ except ImportError:
     def rate_limit_payment(func):
         return func
 from orders.models import Order, OrderItem
+from orders.closed_bills import hide_closed  # restaurant switch: paid orders leave cashier views after X hours
 from restaurant.models import TableInfo, Product
 from waste_management.models import FoodWasteLog
 from .models import Payment, OrderItemPayment, VoidTransaction
@@ -116,6 +117,9 @@ def cashier_dashboard(request):
     
     if status_filter:
         orders = orders.filter(payment_status=status_filter)
+
+    # Restaurant switch (system admin): closed bills drop out of the cashier's view after X hours
+    orders = hide_closed(orders, request.user)
     
     # Prefetch related data
     orders = orders.select_related('table_info', 'ordered_by').prefetch_related(
@@ -254,6 +258,7 @@ def my_orders(request):
         Prefetch('order_items', queryset=OrderItem.objects.select_related('product')),
         'payments'
     ).order_by('-created_at')
+    orders_qs = hide_closed(orders_qs, request.user)  # closed bills after X hours (restaurant switch)
 
     from django.core.paginator import Paginator
     paginator = Paginator(orders_qs, MY_ORDERS_PER_PAGE)
@@ -1104,6 +1109,9 @@ def receipt_management(request):
     
     if date_to:
         payments = payments.filter(created_at__date__lte=date_to)
+
+    # receipts of bills closed more than X hours ago drop out too (restaurant switch)
+    payments = hide_closed(payments, request.user, prefix='order__')
     
     # Limit results for performance
     payments = payments[:50]

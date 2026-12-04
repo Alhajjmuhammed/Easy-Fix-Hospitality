@@ -386,11 +386,13 @@
                                     <i class="bi bi-receipt"></i> {% translate "Receipts" %}
                                 </a>
                             </li>
+                            {% if 'view_reports' in user.visible_features %}
                             <li class="nav-item">
                                 <a class="nav-link" href="{% url 'orders:customer_care_reports' %}">
                                     <i class="bi bi-graph-up"></i> {% translate "Reports" %}
                                 </a>
                             </li>
+                            {% endif %}
                         {% elif user.is_cashier %}
                             <li class="nav-item">
                                 <a class="nav-link" href="{% url 'cashier:dashboard' %}">💰 {% translate "Cashier" %}</a>

@@ -88,6 +88,8 @@ def _list_payments(request):
             return Response({'error': 'Invalid date_to. Use YYYY-MM-DD.'}, status=400)
         qs = qs.filter(created_at__date__lte=date_to)
 
+    from orders.closed_bills import hide_closed
+    qs = hide_closed(qs, request.user, prefix='order__')  # restaurant switch (closed bills after X hours)
     qs = qs[:50]
 
     return Response({'payments': PaymentSerializer(qs, many=True).data})

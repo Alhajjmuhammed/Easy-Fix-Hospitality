@@ -21,6 +21,7 @@ def _payment_status_changed(sender, instance, created, update_fields=None, **kwa
     instance._loaded_payment_status = instance.payment_status
     if old == instance.payment_status or (not created and old is None):
         return
+    _stamp_paid_at(instance, old)
     if (instance.payment_status == 'paid' and instance.status == 'pending'
             and not _is_marketplace(instance) and not _customer_remote_order(instance)):
         _confirm_paid_order(instance)
@@ -30,6 +31,20 @@ def _payment_status_changed(sender, instance, created, update_fields=None, **kwa
     if instance.payment_status == 'paid':
         from .sms import order_paid  # never raises
         order_paid(instance)
+
+
+def _stamp_paid_at(order, old):
+    """paid_at = when the bill closed (fully paid or staff meal); cleared when a void
+    reopens it. Written with .update(): no signals, no other field touched."""
+    closed = ('paid', 'staff_meal')
+    if order.payment_status in closed and old not in closed:
+        from django.utils import timezone
+        order.paid_at = timezone.now()
+    elif order.payment_status not in closed and old in closed:
+        order.paid_at = None
+    else:
+        return
+    Order.objects.filter(pk=order.pk).update(paid_at=order.paid_at)
 
 
 def _is_marketplace(order):

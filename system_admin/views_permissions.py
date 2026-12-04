@@ -63,7 +63,8 @@ def restaurant_permissions(request, restaurant_id):
     for role_name, _ in BUILT_IN_ROLES:
         rps, created = RolePermissionSet.objects.get_or_create(owner=owner, role_name=role_name)
         if created:
-            defaults = DEFAULT_ROLE_FEATURES.get(role_name, [])
+            from orders.closed_bills import default_features
+            defaults = default_features(owner, role_name, DEFAULT_ROLE_FEATURES.get(role_name, []))
             rps.features.set([feature_cache[s] for s in defaults if s in feature_cache])
         role_sets_json_data[role_name] = list(rps.features.values_list('slug', flat=True))
 
@@ -335,9 +336,10 @@ def admin_reset_to_defaults(request, restaurant_id):
     try:
         feature_cache = {f.slug: f for f in Feature.objects.all()}
         with transaction.atomic():
+            from orders.closed_bills import default_features
             for role_name, defaults in DEFAULT_ROLE_FEATURES.items():
                 rps, _ = RolePermissionSet.objects.get_or_create(owner=owner, role_name=role_name)
-                feature_objs = [feature_cache[s] for s in defaults if s in feature_cache]
+                feature_objs = [feature_cache[s] for s in default_features(owner, role_name, defaults) if s in feature_cache]
                 rps.features.set(feature_objs)
                 rps.updated_by = request.user
                 rps.save(update_fields=['updated_at', 'updated_by'])

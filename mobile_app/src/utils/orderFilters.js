@@ -40,3 +40,38 @@ export function mergeOrders(...lists) {
   const time = (o) => { const t = new Date(o.created_at || 0).getTime(); return isNaN(t) ? 0 : t; };
   return [...seen.values()].sort((a, b) => time(b) - time(a));
 }
+
+/**
+ * Closed bills (restaurant switch set by the system admin): cashier / customer care stop
+ * seeing a paid order (or staff meal) `hours` after its bill closed. `hours` comes from the
+ * profile (user.hide_paid_after_hours, null = switch off = nothing hidden). The server already
+ * leaves these out of its lists; this applies the same rule to the orders saved on the phone.
+ * The close time is paid_at (server lists), else the last not-voided payment (orders saved
+ * on the phone keep no paid_at), else the order time. Same rule as orders/closed_bills.py.
+ */
+/** Paid but still needing staff (waiting to be accepted, or on the road): never hidden. */
+const STILL_OPEN_STATUSES = ['pending', 'out_for_delivery'];
+
+export function isHiddenClosedBill(o, hours, now = Date.now()) {
+  if (!hours || !o || o._is_offline_pending || !isSettled(o)) return false;
+  if (STILL_OPEN_STATUSES.includes(o.status)) return false;
+  // delivery / pickup orders are paid before they are cooked: kept until finished
+  if (['confirmed', 'preparing', 'ready'].includes(o.status)
+      && (o.order_type === 'delivery' || o.order_type === 'pickup')) return false;
+  let closed = Date.parse(o.paid_at || '');
+  if (isNaN(closed)) {
+    const times = (o.payments || [])
+      .filter((p) => p && !p.is_voided)
+      .map((p) => Date.parse(p.created_at || ''))
+      .filter((t) => !isNaN(t));
+    closed = times.length ? Math.max(...times) : Date.parse(o.created_at || '');
+  }
+  if (isNaN(closed)) return false;
+  return now - closed > hours * 3600 * 1000;
+}
+
+/** The orders this user may still see (all of them when the switch is off). */
+export function visibleBills(orders, hours, now = Date.now()) {
+  if (!hours) return orders;
+  return (orders || []).filter((o) => !isHiddenClosedBill(o, hours, now));
+}

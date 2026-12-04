@@ -232,8 +232,10 @@ class User(AbstractUser):
                         slugs = set(rps.features.values_list('slug', flat=True))
                     else:
                         slugs = set(DEFAULT_ROLE_FEATURES.get(role_name, []))
+                        slugs -= self._reports_only_by_choice()
                 else:
                     slugs = set(DEFAULT_ROLE_FEATURES.get(role_name, []))
+                    slugs -= self._reports_only_by_choice()
             except Exception:
                 pass
 
@@ -253,6 +255,18 @@ class User(AbstractUser):
             pass
 
         return slugs
+
+    def _reports_only_by_choice(self):
+        """Report features the built-in defaults may not give: the restaurant hides paid
+        orders from cashier / customer care (system admin switch), so reports need the
+        owner's own choice (same rule as has_feature)."""
+        try:
+            from orders.closed_bills import reports_need_explicit_permission
+            if reports_need_explicit_permission(self):
+                return {'view_reports', 'export_reports'}
+        except Exception:
+            pass
+        return set()
 
     def is_admin(self):
         """Alias for is_administrator() for template compatibility"""
@@ -569,6 +583,16 @@ class User(AbstractUser):
             except RolePermissionSet.DoesNotExist:
                 pass
 
+        if slug in ('view_reports', 'export_reports'):
+            # Restaurant hides paid orders from cashier / customer care (system admin switch):
+            # then reports count only when the owner or admin gave them on purpose above
+            # (custom role or the role's permission set), not by the built-in default.
+            try:
+                from orders.closed_bills import reports_need_explicit_permission
+                if reports_need_explicit_permission(self):
+                    return False
+            except Exception:
+                pass
         return self._default_has_feature(slug)
 
     def _default_has_feature(self, slug):

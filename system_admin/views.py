@@ -968,6 +968,8 @@ def get_restaurant_details(request, restaurant_id):
             'is_active': restaurant.is_active,
             'allow_remote_orders': restaurant.allow_remote_orders,
             'route_receipt_by_station': restaurant.route_receipt_by_station,
+            'hide_paid_orders': restaurant.hide_paid_orders,
+            'hide_paid_after_hours': restaurant.hide_paid_after_hours,
             'subscription_plan': restaurant.get_subscription_display(),
             'is_main_restaurant': restaurant.is_main_restaurant,
             'branch_count': restaurant.branches.count() if restaurant.is_main_restaurant else 0,
@@ -1019,9 +1021,21 @@ def edit_restaurant(request, restaurant_id):
             is_active = request.POST.get('is_active', 'true') == 'true'
             allow_remote_orders = request.POST.get('allow_remote_orders') == 'on'
             route_receipt_by_station = request.POST.get('route_receipt_by_station') == 'on'
+            hide_paid_orders = request.POST.get('hide_paid_orders') == 'on'
+            try:
+                hide_paid_after_hours = int(request.POST.get('hide_paid_after_hours') or 1)
+            except (TypeError, ValueError):
+                hide_paid_after_hours = 0
 
             # Validation
             errors = []
+            if not 1 <= hide_paid_after_hours <= 72:
+                errors.append('Hide paid orders after: enter 1 to 72 hours.')
+            if hide_paid_orders and not restaurant_model.hide_paid_orders:
+                from orders.closed_bills import switch_applies
+                if not switch_applies(restaurant_model):
+                    errors.append('Hide paid orders: this branch has no branch owner account of its own '
+                                  '(its staff belong to the main restaurant). Set it on the main restaurant.')
             
             # Required field validation
             if not restaurant_name:
@@ -1096,7 +1110,19 @@ def edit_restaurant(request, restaurant_id):
             restaurant_model.is_active = is_active
             restaurant_model.allow_remote_orders = allow_remote_orders
             restaurant_model.route_receipt_by_station = route_receipt_by_station
-            restaurant_model.save(update_fields=['name', 'description', 'address', 'is_active', 'allow_remote_orders', 'route_receipt_by_station', 'updated_at'])
+            turned_on = hide_paid_orders and not restaurant_model.hide_paid_orders
+            turned_off = restaurant_model.hide_paid_orders and not hide_paid_orders
+            restaurant_model.hide_paid_orders = hide_paid_orders
+            restaurant_model.hide_paid_after_hours = hide_paid_after_hours
+            restaurant_model.save(update_fields=['name', 'description', 'address', 'is_active', 'allow_remote_orders', 'route_receipt_by_station',
+                                                 'hide_paid_orders', 'hide_paid_after_hours', 'updated_at'])
+            if turned_on:
+                # cashier / customer care keep reports only if the owner ticks them again
+                from orders.closed_bills import revoke_staff_reports
+                revoke_staff_reports(restaurant_model)
+            elif turned_off:
+                from orders.closed_bills import restore_staff_reports
+                restore_staff_reports(restaurant_model)
             
             # Update main_owner User model
             main_owner.username = username

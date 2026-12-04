@@ -61,7 +61,8 @@ def roles_permissions_view(request):
                 role_name=role_name,
             )
             if created:
-                defaults = DEFAULT_ROLE_FEATURES.get(role_name, [])
+                from orders.closed_bills import default_features
+                defaults = default_features(request.user, role_name, DEFAULT_ROLE_FEATURES.get(role_name, []))
                 rps.features.set([feature_cache[s] for s in defaults if s in feature_cache])
             role_sets[role_name] = set(rps.features.values_list('slug', flat=True))
 

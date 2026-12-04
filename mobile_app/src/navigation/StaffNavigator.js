@@ -224,6 +224,9 @@ export default function StaffNavigator() {
   const isStation  = STATION_ROLES.includes(user?.role_name);
   const isManager  = ['manager', 'branch_owner', 'main_owner', 'owner'].includes(user?.role_name);
   const isCustomerCare = user?.role_name === 'customer_care';
+  // Reports tab: managers always; cashier / customer care unless the server says no
+  // (owner's permission, or the restaurant hides paid orders and the owner did not allow it)
+  const showReports = isManager || user?.can_view_reports !== false;
 
   // Station staff (kitchen / bar / buffet / service) get Dashboard + Printer Settings
   if (isStation) {
@@ -311,11 +314,13 @@ export default function StaffNavigator() {
             component={CashierMyOrdersStackNavigator}
             options={{ title: t('My Orders'), headerShown: false }}
           />
-          <Tab.Screen
-            name="Reports"
-            component={isManager ? OwnerReportsScreen : CashierReportsScreen}
-            options={{ title: t('Reports'), headerShown: true, header: () => <RestaurantHeader /> }}
-          />
+          {showReports && (
+            <Tab.Screen
+              name="Reports"
+              component={isManager ? OwnerReportsScreen : CashierReportsScreen}
+              options={{ title: t('Reports'), headerShown: true, header: () => <RestaurantHeader /> }}
+            />
+          )}
           <Tab.Screen
             name="Waste"
             component={CashierWasteScreen}
@@ -353,15 +358,17 @@ export default function StaffNavigator() {
             component={CCPaymentStackNavigator}
             options={{ title: t('Payments'), headerShown: false }}
           />
-          <Tab.Screen
-            name="Reports"
-            component={CCReportsScreen}
-            options={{
-              title: t('Reports'),
-              headerShown: true,
-              header: () => <RestaurantHeader />,
-            }}
-          />
+          {showReports && (
+            <Tab.Screen
+              name="Reports"
+              component={CCReportsScreen}
+              options={{
+                title: t('Reports'),
+                headerShown: true,
+                header: () => <RestaurantHeader />,
+              }}
+            />
+          )}
           <Tab.Screen
             name="Settings"
             component={PrinterSettingsScreen}

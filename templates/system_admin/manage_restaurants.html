@@ -1397,6 +1397,46 @@
                         </div>
                     </div>
 
+                    <!-- Closed bills: hide paid orders from cashier / customer care -->
+                    <div class="row mt-2">
+                        <div class="col-12">
+                            <div class="mb-3">
+                                <label class="form-label fw-semibold">
+                                    <i class="fas fa-receipt text-warning me-1"></i>
+                                    Closed Bills
+                                </label>
+                                <div class="card border-warning">
+                                    <div class="card-body p-3">
+                                        <div class="form-check form-switch">
+                                            <input class="form-check-input form-check-input-lg" type="checkbox"
+                                                   name="hide_paid_orders" id="edit_hide_paid_orders">
+                                            <label class="form-check-label fw-semibold" for="edit_hide_paid_orders">
+                                                Hide paid orders from Cashier and Customer Care
+                                            </label>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-2 mt-2">
+                                            <label class="small mb-0" for="edit_hide_paid_after_hours">Hide a paid order after</label>
+                                            <input type="number" class="form-control form-control-sm" style="width:90px"
+                                                   name="hide_paid_after_hours" id="edit_hide_paid_after_hours" min="1" max="72" value="1">
+                                            <span class="small">hour(s)</span>
+                                        </div>
+                                        <div class="mt-2">
+                                            <small class="text-muted">
+                                                When ON, cashier and customer care see only open (unpaid / part-paid) bills: a paid
+                                                order or staff meal disappears from their screens (web and mobile app) this many hours
+                                                after payment. Owners and managers still see everything; nothing is deleted.
+                                                Turning it ON removes "View Reports" / "Export Reports" from cashier and customer care
+                                                in this restaurant's Staff Permissions: the owner ticks them again for staff who may see
+                                                reports; turning it OFF gives them back. Paid delivery / pickup / Marketplace orders stay
+                                                until finished. Each branch has its own setting.
+                                            </small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Printing Option -->
                     <div class="row mt-2">
                         <div class="col-12">
@@ -2056,6 +2096,10 @@ function editRestaurant(restaurantId) {
 
             // Bill & Receipt Routing
             document.getElementById('edit_route_receipt_by_station').checked = data.route_receipt_by_station || false;
+
+            // Closed bills
+            document.getElementById('edit_hide_paid_orders').checked = data.hide_paid_orders || false;
+            document.getElementById('edit_hide_paid_after_hours').value = data.hide_paid_after_hours || 1;
 
             // Show/hide sections based on restaurant type
             if (data.is_main_restaurant) {

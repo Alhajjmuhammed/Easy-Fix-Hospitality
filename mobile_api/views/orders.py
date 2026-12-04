@@ -307,6 +307,8 @@ def _list_orders(request):
         if statuses:
             qs = qs.filter(status__in=statuses)
 
+    from orders.closed_bills import hide_closed
+    qs = hide_closed(qs, user)  # restaurant switch: closed bills leave cashier / customer care after X hours
     qs = qs.order_by('-created_at')[:100]
     return Response({'orders': OrderSerializer(qs, many=True, context={'request': request}).data})
 

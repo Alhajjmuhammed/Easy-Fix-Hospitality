@@ -45,6 +45,7 @@ from marketplace_link.services import hide_marketplace_tables, served_block_mess
 
 from restaurant_system.db_utils import locked_get  # lock one row found through OR'd access filters
 from .stock import take_for_item, give_back  # dish stock never below 0 (orders/stock.py)
+from .closed_bills import hide_closed  # restaurant switch: paid orders leave cashier / customer care lists
 logger = logging.getLogger(__name__)
 
 # Initialize channel layer for WebSocket communication
@@ -1281,6 +1282,7 @@ def my_orders(request):
     orders = orders_query.select_related(
         'table_info', 'table_info__owner', 'confirmed_by'
     ).prefetch_related('order_items__product').order_by('-created_at')
+    orders = hide_closed(orders, request.user)  # closed bills after X hours (restaurant switch)
 
     active_statuses = {'pending', 'confirmed', 'preparing', 'ready'}
 
@@ -1451,6 +1453,7 @@ def order_list(request):
     
     # Order by most recent first
     orders = orders.select_related('table_info', 'ordered_by').prefetch_related('order_items__product').order_by('-created_at')
+    orders = hide_closed(orders, request.user)  # closed bills after X hours (restaurant switch)
     
     context = {
         'orders': orders,
@@ -2908,7 +2911,7 @@ def customer_care_dashboard(request):
     
     # Recent orders: the latest 10 of TODAY placed by this customer care user (older orders
     # are under "View All"); same day rule as the statistics above
-    recent_orders = today_orders.select_related(
+    recent_orders = hide_closed(today_orders, request.user).select_related(
         'table_info', 'table_info__owner', 'confirmed_by'
     ).prefetch_related(
         'order_items__product'
@@ -3022,6 +3025,8 @@ def customer_care_payments(request):
     
     if status_filter:
         orders = orders.filter(payment_status=status_filter)
+
+    orders = hide_closed(orders, request.user)  # closed bills after X hours (restaurant switch)
     
     # Prefetch related data
     from django.db.models import Prefetch
@@ -3253,6 +3258,8 @@ def customer_care_receipt_management(request):
     
     if date_to:
         payments = payments.filter(created_at__date__lte=date_to)
+
+    payments = hide_closed(payments, request.user, prefix='order__')  # restaurant switch
     
     # Limit results for performance
     payments = payments[:50]

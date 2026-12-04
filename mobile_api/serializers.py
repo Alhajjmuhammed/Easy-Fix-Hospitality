@@ -25,6 +25,8 @@ class UserSerializer(serializers.ModelSerializer):
     free_delivery_minimum = serializers.SerializerMethodField()
     can_staff_meal = serializers.SerializerMethodField()
     can_print_day_summary = serializers.SerializerMethodField()
+    hide_paid_after_hours = serializers.SerializerMethodField()
+    can_view_reports = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -33,8 +35,24 @@ class UserSerializer(serializers.ModelSerializer):
             'phone_number', 'address', 'date_joined', 'last_login',
             'role_name', 'restaurant_name', 'restaurant_logo_url', 'currency_code', 'currency_symbol', 'tax_rate',
             'delivery_fee', 'delivery_fee_taxable', 'free_delivery_minimum', 'can_staff_meal',
-            'can_print_day_summary',
+            'can_print_day_summary', 'hide_paid_after_hours', 'can_view_reports',
         ]
+
+    def get_hide_paid_after_hours(self, obj):
+        """Hours after which this cashier / customer care no longer sees a paid bill
+        (restaurant switch set by the system admin); null = sees everything."""
+        try:
+            from orders.closed_bills import hide_after_hours
+            return hide_after_hours(obj)
+        except Exception:
+            return None
+
+    def get_can_view_reports(self, obj):
+        """The app shows the Reports tab only when this is true."""
+        try:
+            return bool(obj.has_feature('view_reports'))
+        except Exception:
+            return True
 
     def get_can_staff_meal(self, obj):
         """May this person record staff meals (owner/manager, or the permission)?"""
@@ -402,7 +420,7 @@ class OrderSerializer(serializers.ModelSerializer):
             'total_amount', 'subtotal', 'tax_amount', 'discount_amount', 'total',
             'total_paid', 'balance_due', 'items_count',
             'special_instructions', 'reason_if_cancelled',
-            'created_at', 'updated_at',
+            'created_at', 'updated_at', 'paid_at',
             'items', 'payments', 'pending_bill_requested', 'pending_bill_requested_at',
             'is_staff_meal', 'staff_meal',
         ]
