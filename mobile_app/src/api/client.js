@@ -1,6 +1,7 @@
 import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { API_BASE_URL } from '../config';
+import { markServerReached, markServerUnreachable } from '../utils/network';
 
 const client = axios.create({
   baseURL: API_BASE_URL,
@@ -50,8 +51,15 @@ client.interceptors.request.use(async (config) => {
 
 // Global error interceptor
 client.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    markServerReached();
+    return response;
+  },
   async (error) => {
+    // Note whether our server answered: Android's own "no internet" flag can be wrong,
+    // so the app's online check also trusts a recent answer from our server (utils/network).
+    if (error?.response) markServerReached();
+    else if (!axios.isCancel(error)) markServerUnreachable();
     if (error.response?.status === 401) {
       // Don't recurse: if logout itself returns 401 (no token), just reject.
       if (error.config?.url?.includes('/auth/logout/')) {

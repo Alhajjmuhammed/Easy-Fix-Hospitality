@@ -16,14 +16,15 @@ import {
   List,
 } from 'react-native-paper';
 import NetInfo from '@react-native-community/netinfo';
-import { isOnlineState } from '../../utils/network';
+import { resolveOnline } from '../../utils/network';
 import { useFocusEffect } from '@react-navigation/native';
 import { apiTables } from '../../api/tables';
-import { getTables, saveTables } from '../../database/operations';
+import { getTables, saveTables, getUnsentOrderTableIds } from '../../database/operations';
 import { useCartStore } from '../../store/useCartStore';
 import { apiActiveOrdersForTable } from '../../api/orders';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useT } from '../../i18n';
+import UnsentQueueBar from '../../components/UnsentQueueBar';
 
 export default function TableSelectionScreen({ navigation }) {
   const theme = useTheme();
@@ -60,14 +61,18 @@ export default function TableSelectionScreen({ navigation }) {
     try {
       const net = await NetInfo.fetch();
       if (!mountedRef.current || seq !== loadSeq.current) return;
-      if (isOnlineState(net)) {
+      if ((await resolveOnline(net))) {
         const data = await apiTables();
         if (!mountedRef.current || seq !== loadSeq.current) return;
         await saveTables(data);
-        setTables(data);
+        // a table held by an order saved on this phone (not sent yet) stays busy
+        let held = new Set();
+        try { held = await getUnsentOrderTableIds(); } catch { /* best-effort */ }
+        if (!mountedRef.current || seq !== loadSeq.current) return;
+        setTables(held.size ? data.map((tb) => (held.has(tb.id) ? { ...tb, is_available: false } : tb)) : data);
       } else {
         const local = await getTables();
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || seq !== loadSeq.current) return;
         setTables(local);
         if (!silent) setSnack('Offline – showing cached tables');
       }
@@ -123,7 +128,7 @@ export default function TableSelectionScreen({ navigation }) {
   const handleAddToExisting = async () => {
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!isOnlineState(net)) {
+    if (!(await resolveOnline(net))) {
       setSnack(t('Offline – cannot fetch active orders. Use "New Order" to continue offline.'));
       return;
     }
@@ -165,6 +170,8 @@ export default function TableSelectionScreen({ navigation }) {
 
   return (
     <View style={styles.container}>
+      {/* Orders saved on this phone (no internet at the time) that are not sent yet */}
+      <UnsentQueueBar />
       {/* Change restaurant banner — only shown for customers who scanned a QR code.
           CC/cashier staff have a fixed restaurant from user.get_owner() on the backend. */}
       {!isStaff && (

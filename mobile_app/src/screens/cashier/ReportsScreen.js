@@ -6,7 +6,7 @@ import {
 } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import NetInfo from '@react-native-community/netinfo';
-import { isOnlineState } from '../../utils/network';
+import { resolveOnline } from '../../utils/network';
 import client from '../../api/client';
 import { getOfflinePendingOrders, getSyncMeta, setSyncMeta, getLocalReportStats, getProducts } from '../../database/operations';
 import { useCurrency } from '../../hooks/useCurrency';
@@ -91,7 +91,7 @@ export default function CashierReportsScreen({ mode = 'cashier' }) {
     try {
       const net = await NetInfo.fetch();
       if (!mountedRef.current) return;
-      if (!isOnlineState(net)) {
+      if (!(await resolveOnline(net))) {
         // Load last-cached report so staff see real data offline
         const [cached, cachedTs, cachedPeriod, pending] = await Promise.all([
           getSyncMeta(cacheKey),

@@ -8,7 +8,7 @@ import {
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { apiOrders, apiUpdateOrderStatus, apiCancelOrder, apiTransferTable } from '../../api/orders';
 import NetInfo from '@react-native-community/netinfo';
-import { isOnline, isOnlineState, isNetworkError, newClientId } from '../../utils/network';
+import { isOnline, isNetworkError, newClientId, resolveOnline } from '../../utils/network';
 import { getOrders, cacheOrders, getOfflinePendingOrders, saveOfflinePayment, saveOfflinePaymentForOfflineOrder, deleteOfflineOrder, getTables } from '../../database/operations';
 import { resetErrors } from '../../utils/syncQueue';
 import { useSyncStore } from '../../store/useSyncStore';
@@ -115,7 +115,7 @@ export default function CashierMyOrdersScreen({ navigation }) {
     try {
       const net = await NetInfo.fetch();
       if (!mountedRef.current) return;
-      if (!isOnlineState(net)) {
+      if (!(await resolveOnline(net))) {
         const [offlinePending, cached] = await Promise.all([
           getOfflinePendingOrders(),
           getOrders(null),
@@ -171,7 +171,7 @@ export default function CashierMyOrdersScreen({ navigation }) {
     }
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!isOnlineState(net)) { setSnack('No internet — connect to update order status'); return; }
+    if (!(await resolveOnline(net))) { setSnack('No internet — connect to update order status'); return; }
     setUpdatingStatus(order.id);
     try {
       await apiUpdateOrderStatus(order.id, next);
@@ -325,7 +325,7 @@ export default function CashierMyOrdersScreen({ navigation }) {
     if (!voidReason.trim()) { setSnack('Enter a reason for the void'); return; }
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!isOnlineState(net)) { setSnack('No internet — connect to void a payment'); setVoidDialog(null); return; }
+    if (!(await resolveOnline(net))) { setSnack('No internet — connect to void a payment'); setVoidDialog(null); return; }
     setVoiding(true);
     try {
       await apiVoidPayment(voidDialog.paymentId, voidReason.trim());
@@ -348,7 +348,7 @@ export default function CashierMyOrdersScreen({ navigation }) {
     if (cancelReason.trim() === '') { setCancelError('A reason is required to cancel this order.'); return; }
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!isOnlineState(net)) { setSnack('No internet — connect to cancel an order'); setCancelDialog(null); return; }
+    if (!(await resolveOnline(net))) { setSnack('No internet — connect to cancel an order'); setCancelDialog(null); return; }
     setCancelling(true);
     try {
       await apiCancelOrder(cancelDialog.id, cancelReason.trim());
@@ -395,7 +395,7 @@ export default function CashierMyOrdersScreen({ navigation }) {
     if (!transferDialog || !targetTable) return;
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!isOnlineState(net)) { setSnack('No internet — connect to transfer table'); setTransferDialog(null); return; }
+    if (!(await resolveOnline(net))) { setSnack('No internet — connect to transfer table'); setTransferDialog(null); return; }
     setTransferring(true);
     try {
       await apiTransferTable(transferDialog.id, targetTable.id);
@@ -449,7 +449,7 @@ export default function CashierMyOrdersScreen({ navigation }) {
     if (!assignDialog) return;
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!isOnlineState(net)) { setSnack('No internet — connect to auto-assign a rider'); setAssignDialog(null); return; }
+    if (!(await resolveOnline(net))) { setSnack('No internet — connect to auto-assign a rider'); setAssignDialog(null); return; }
     setAutoAssigning(true);
     try {
       const res = await apiAutoAssign(assignDialog.id);
@@ -471,7 +471,7 @@ export default function CashierMyOrdersScreen({ navigation }) {
     if (!assignDialog || !selectedRider) return;
     const net = await NetInfo.fetch();
     if (!mountedRef.current) return;
-    if (!isOnlineState(net)) { setSnack('No internet — connect to assign a rider'); setAssignDialog(null); return; }
+    if (!(await resolveOnline(net))) { setSnack('No internet — connect to assign a rider'); setAssignDialog(null); return; }
     setAssigning(true);
     try {
       await apiAssignRider(assignDialog.id, selectedRider);

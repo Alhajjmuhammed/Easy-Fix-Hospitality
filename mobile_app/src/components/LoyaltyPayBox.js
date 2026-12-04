@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { Button, Text, TextInput } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import NetInfo from '@react-native-community/netinfo';
-import { isOnlineState } from '../utils/network';
+import { resolveOnline } from '../utils/network';
 import { apiLinkLoyaltyCustomer, apiOrderLoyalty } from '../api/loyalty';
 import { useT } from '../i18n';
 
@@ -25,8 +25,8 @@ export default function LoyaltyPayBox({ order, balanceDue, format, onUsePoints, 
     setCode('');
     if (!order?.id || order._is_offline_pending) return undefined;
     let alive = true;
-    NetInfo.fetch().then((net) => {
-      if (!isOnlineState(net)) return;
+    NetInfo.fetch().then(resolveOnline).then((online) => {
+      if (!online) return;
       apiOrderLoyalty(order.id).then((d) => { if (alive) setInfo(d); }).catch(() => {});
     });
     return () => { alive = false; };

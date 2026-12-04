@@ -18,7 +18,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import NetInfo from '@react-native-community/netinfo';
 import { apiOrders, apiUpdateOrderStatus, apiPrintStationTicket, apiCancelOrder } from '../../api/orders';
 import { getOrders, getOfflinePendingOrders, updateCachedOrderStatus, saveOfflineStatusChange } from '../../database/operations';
-import { isOnlineState } from '../../utils/network';
+import { isOnlineState, resolveOnline } from '../../utils/network';
 import SyncWarningsBanner from '../../components/SyncWarningsBanner';
 import { useCurrency } from '../../hooks/useCurrency';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -233,13 +233,23 @@ export default function StationDashboardScreen() {
   // ── Network monitoring ──────────────────────────────────────────────────────
   useEffect(() => {
     let wasOffline = null;
-    const unsub = NetInfo.addEventListener((state) => {
-      const offline = !isOnlineState(state);
-      if (mountedRef.current) setIsOffline(offline);
+    let seq = 0;
+    const apply = (offline) => {
+      if (!mountedRef.current) return;
+      setIsOffline(offline);
       // re-fetch on reconnect only (the first event right after opening is not a reconnect:
       // the screen has just loaded, and it fetched a second time)
       if (!offline && wasOffline === true) fetchOrdersRef.current(true);
       wasOffline = offline;
+    };
+    const unsub = NetInfo.addEventListener((state) => {
+      const mine = ++seq;
+      if (isOnlineState(state) || !state?.isConnected) {
+        apply(!isOnlineState(state));
+        return;
+      }
+      // Connected but Android says "no internet": ask our server before showing "offline".
+      resolveOnline(state).then((online) => { if (mine === seq) apply(!online); });
     });
     return unsub;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

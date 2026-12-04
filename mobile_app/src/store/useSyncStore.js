@@ -29,7 +29,7 @@ import {
 } from '../database/operations';
 import { resetErrors } from '../utils/syncQueue';
 import { dbQuery } from '../database/db';
-import { isOnlineState } from '../utils/network';
+import { resolveOnline } from '../utils/network';
 
 // Server limits per /sync/push/ request (mobile_api/serializers.py SyncPushSerializer).
 // A bigger request is refused as a whole, so the queue is sent in chunks within them.
@@ -220,7 +220,8 @@ export const useSyncStore = create((set, get) => ({
     try {
       let online = false;
       try {
-        online = isOnlineState(await NetInfo.fetch());
+        // waits for a quick check of our server when Android says "no internet"
+        online = await resolveOnline(await NetInfo.fetch());
       } catch {
         online = false;
       }

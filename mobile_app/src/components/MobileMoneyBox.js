@@ -3,7 +3,7 @@ import { Linking, StyleSheet, View } from 'react-native';
 import { Button, Chip, Text, TextInput } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import NetInfo from '@react-native-community/netinfo';
-import { isOnlineState } from '../utils/network';
+import { resolveOnline } from '../utils/network';
 import { apiMobileMoneyInfo, apiMobileMoneyStart, apiMobileMoneyStatus } from '../api/mobileMoney';
 import { useT } from '../i18n';
 
@@ -30,8 +30,8 @@ export default function MobileMoneyBox({ orderId, amount, onPaid, onMessage }) {
     setCharge(null);
     setFollowing(false);
     if (!orderId) return undefined;
-    NetInfo.fetch().then((net) => {
-      if (!isOnlineState(net)) return;
+    NetInfo.fetch().then(resolveOnline).then((online) => {
+      if (!online) return;
       apiMobileMoneyInfo(orderId).then((d) => {
         if (!alive.current) return;
         setInfo(d);

@@ -13,7 +13,7 @@ import {
   useTheme,
 } from 'react-native-paper';
 import NetInfo from '@react-native-community/netinfo';
-import { isOnlineState } from '../../utils/network';
+import { resolveOnline } from '../../utils/network';
 import { apiPayments } from '../../api/payments';
 import { useCurrency } from '../../hooks/useCurrency';
 import { useT } from '../../i18n';
@@ -46,7 +46,7 @@ export default function ReceiptManagementScreen({ navigation }) {
     try {
       const net = await NetInfo.fetch();
       if (!mountedRef.current) return;
-      if (!isOnlineState(net)) {
+      if (!(await resolveOnline(net))) {
         setIsOffline(true);
         setPayments([]);
         return;

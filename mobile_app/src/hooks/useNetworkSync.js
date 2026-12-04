@@ -4,7 +4,7 @@ import { AppState } from 'react-native';
 import { useSyncStore } from '../store/useSyncStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { SYNC_INTERVAL_MS } from '../config';
-import { isOnline, isOnlineState } from '../utils/network';
+import { isOnline, isOnlineState, resolveOnline } from '../utils/network';
 
 /**
  * Registers a NetInfo listener and a periodic timer so the app syncs whenever
@@ -24,15 +24,27 @@ export function useNetworkSync() {
   // one used to start a full sync that then made every open screen reload.
   useEffect(() => {
     let wasOnline = null;
-    const unsubscribe = NetInfo.addEventListener((state) => {
-      const online = isOnlineState(state);
+    let seq = 0;
+    let stopped = false;
+    const apply = (online) => {
       const start = online && wasOnline !== true;
       wasOnline = online;
       if (start && isAuth()) {
         triggerSync();
       }
+    };
+    const unsubscribe = NetInfo.addEventListener((state) => {
+      const mine = ++seq;
+      if (isOnlineState(state) || !state?.isConnected) {
+        apply(isOnlineState(state));
+        return;
+      }
+      // Connected but Android says "no internet": ask our server before deciding.
+      resolveOnline(state).then((online) => {
+        if (!stopped && mine === seq) apply(online);
+      });
     });
-    return () => unsubscribe();
+    return () => { stopped = true; unsubscribe(); };
   }, [triggerSync]);
 
   // Kick off sync when a token appears (login, or the saved token finished loading):

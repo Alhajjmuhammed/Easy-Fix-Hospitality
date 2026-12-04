@@ -219,7 +219,21 @@ export const saveTables = async (tables) => {
         [t.id, t.tbl_no, t.display_name || `Table ${t.tbl_no}`, t.is_available ? 1 : 0, ts],
       );
     }
+    // A new dine-in order saved on this phone and not sent yet still holds its table: the
+    // server's list cannot know it yet, so a refresh used to show that table free again.
+    await db.runAsync(`UPDATE tables SET is_available = 0 WHERE id IN (${UNSENT_TABLE_ORDERS_SQL})`);
   });
+};
+
+/** Ids of tables held by a new dine-in order saved on this phone and not sent yet. */
+const UNSENT_TABLE_ORDERS_SQL = `SELECT table_id FROM offline_orders
+  WHERE sync_status = 'pending' AND table_id IS NOT NULL
+    AND existing_order_id IS NULL AND staff_meal_json IS NULL
+    AND (order_type IS NULL OR order_type = 'dine-in')`;
+
+export const getUnsentOrderTableIds = async () => {
+  const rows = await dbQuery(UNSENT_TABLE_ORDERS_SQL);
+  return new Set(rows.map((r) => r.table_id));
 };
 
 export const getTables = () => dbQuery('SELECT * FROM tables ORDER BY tbl_no');

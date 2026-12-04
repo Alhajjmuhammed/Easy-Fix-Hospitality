@@ -51,4 +51,7 @@ export default {
   'Version {latest} of the app is ready (you have {current}). Download and install it now?': 'Toleo {latest} la programu liko tayari (wewe una {current}). Lipakue na ulisakinishe sasa?',
   'Later': 'Baadaye',
   'Download': 'Pakua',
+  '{count} saved on this phone, not sent yet. They are sent automatically when the internet works.': '{count} zimehifadhiwa kwenye simu hii, bado hazijatumwa. Zitatumwa zenyewe intaneti ikifanya kazi.',
+  'Send now': 'Tuma sasa',
+  'No internet right now – they will be sent automatically later.': 'Hakuna intaneti sasa hivi – zitatumwa zenyewe baadaye.',
 };

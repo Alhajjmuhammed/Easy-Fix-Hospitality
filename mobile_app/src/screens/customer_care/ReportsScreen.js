@@ -15,7 +15,7 @@ import {
   Portal,
 } from 'react-native-paper';
 import NetInfo from '@react-native-community/netinfo';
-import { isOnlineState } from '../../utils/network';
+import { resolveOnline } from '../../utils/network';
 import client from '../../api/client';
 import { getOfflinePendingOrders, getSyncMeta, setSyncMeta, getLocalReportStats, getProducts } from '../../database/operations';
 import { useCurrency } from '../../hooks/useCurrency';
@@ -75,7 +75,7 @@ export default function CCReportsScreen() {
     if (!silent) setLoading(true);
     try {
       const net = await NetInfo.fetch();
-      if (!isOnlineState(net)) {
+      if (!(await resolveOnline(net))) {
         const [cached, cachedTs, cachedPeriod, pending] = await Promise.all([
           getSyncMeta('cc_report_cache'),
           getSyncMeta('cc_report_cache_ts'),
