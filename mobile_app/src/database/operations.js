@@ -1,5 +1,4 @@
 import { dbExec, dbQuery, getDb } from './db';
-import { visibleBills } from '../utils/orderFilters';
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -730,7 +729,7 @@ const _parseOrder = (row) => {
  * Return cached orders, optionally filtered by one or more statuses.
  * @param {string[]|null} statuses  e.g. ['pending','confirmed'] — null = all
  */
-export const getOrders = async (statuses = null, { all = false } = {}) => {
+export const getOrders = async (statuses = null) => {
   let rows;
   if (statuses && statuses.length) {
     const placeholders = statuses.map(() => '?').join(',');
@@ -741,20 +740,7 @@ export const getOrders = async (statuses = null, { all = false } = {}) => {
   } else {
     rows = await dbQuery('SELECT * FROM orders ORDER BY created_at DESC LIMIT 1000');
   }
-  // Restaurant switch: closed bills leave cashier / customer care after X hours, offline too
-  // (all: the offline report, which counts every saved order like the server report)
-  const parsed = rows.map(_parseOrder);
-  return all ? parsed : visibleBills(parsed, _hidePaidAfterHours());
-};
-
-/** Hours after which this user no longer sees a paid bill (null = sees everything). */
-const _hidePaidAfterHours = () => {
-  try {
-    const { useAuthStore } = require('../store/useAuthStore');
-    return useAuthStore.getState().user?.hide_paid_after_hours || null;
-  } catch (_) {
-    return null;
-  }
+  return rows.map(_parseOrder);
 };
 
 /** Return a single cached order by server ID, or null if not found. */
@@ -908,7 +894,7 @@ export const getOfflinePendingOrders = async () => {
  */
 export const getLocalReportStats = async () => {
   const [cachedOrders, offlinePending] = await Promise.all([
-    getOrders(null, { all: true }),
+    getOrders(null),
     getOfflinePendingOrders(),
   ]);
 
